@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="glass">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>the Sky · World of Opportunity</title>
+  <meta name="description" content="Coach dashboard — collections, roster, sessions, renewals, leads, offers." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23d9ff4a'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%230a0a07' stroke-width='2.5'/%3E%3C/svg%3E" />
+  <script type="module" src="/src/main.tsx"></script>
+</head>
+<body>
+<div class="shell" id="app">
+
+  <!-- TOP BAR -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="tl-row">
+        <div class="theme-switch" id="theme-switch" title="Theme">
+          <button type="button" class="theme-btn" data-theme-set="glass"><i class="sw glass"></i>Glass</button>
+          <button type="button" class="theme-btn" data-theme-set="solid"><i class="sw solid"></i>Solid</button>
+          <button type="button" class="theme-btn" data-theme-set="jarvis"><i class="sw jarvis"></i>Jarvis</button>
+        </div>
+      </div>
+      <div class="brand">
+        <span class="brand-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="m14.31 8 5.74 9.94M9.69 8h11.48M7.38 12l5.74-9.94M9.69 16 3.95 6.06M14.31 16H2.83m13.79-4-5.74 9.94"/></svg>
+        </span>
+        <div>
+          <p class="brand-name">the Sky</p>
+          <p class="brand-sub">world of opportunity</p>
+        </div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <button type="button" class="alert-chip" id="alert-chip" title="Reminders — they appear on the calendar">
+        <span class="ac-bell">⏰</span><span id="alert-text">Alerts</span>
+      </button>
+      <div class="top-money-cards" id="top-money"></div>
+      <div class="live-clock">
+        <span class="pulse"></span>
+        <div>
+          <p class="live-time" id="live-time">--:--:--</p>
+          <p class="live-date" id="live-date">—</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- AFFIRMATION -->
+  <div class="affirm-bar" id="affirm-bar"></div>
+
+  <!-- HOME STRIP -->
+  <section class="home-strip" id="home-strip"></section>
+
+  <!-- LAYOUT -->
+  <main class="layout">
+    <div class="col col-left">
+      <section class="panel left-panel">
+        <div class="tabs" id="left-tabs">
+          <button type="button" class="tab on" data-tab="money">Money</button>
+          <button type="button" class="tab" data-tab="roster">Roster</button>
+          <button type="button" class="tab" data-tab="sessions">Sessions</button>
+          <button type="button" class="tab" data-tab="renewals">Renew</button>
+          <button type="button" class="tab" data-tab="leads">Leads</button>
+        </div>
+        <div id="left-body"></div>
+      </section>
+    </div>
+
+    <div class="col col-center">
+      <section class="panel calendar" id="calendar"></section>
+    </div>
+
+    <div class="col col-right">
+      <div class="tasks-col" id="right-col"></div>
+    </div>
+  </main>
+
+  <p class="foot">the Sky — ship content · collect on time · train your people · press <kbd>N</kbd> quick add · <kbd>/</kbd> search</p>
+</div>
+
+<!-- MODALS -->
+<div class="modal" id="day-modal" hidden></div>
+<div class="modal" id="quick-modal" hidden></div>
+<div class="modal" id="alert-modal" hidden></div>
+<div class="modal" id="profile-modal" hidden></div>
+<div class="search-overlay" id="search-overlay" hidden></div>
+
+</body>
+</html>
