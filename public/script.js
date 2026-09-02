@@ -258,6 +258,7 @@
             if(m.blood===undefined) m.blood="";
             if(m.bday===undefined) m.bday="";
             if(m.bdayY===undefined) m.bdayY="";
+            if(m.pkg===undefined) m.pkg=1;
             if(m.height===undefined) m.height=0;
             if(m.age===undefined) m.age=0;
             if(!Array.isArray(m.diets)) m.diets=[];
@@ -298,25 +299,30 @@
     allMembers().forEach(function(x){ txnsOf(x.m).forEach(function(t){ if(t.date.indexOf(k)===0) s+=t.amt; }); });
     return s;
   }
-  function contractMonths(m){ return Math.max(1,Math.ceil((m.days||100)/30)); }
+  function contractMonths(m){ var p=Math.round(Number(m.pkg)||1); if(p>1) return p; return Math.max(1,Math.ceil((m.days||100)/30)); }
   function monthDiffAB(a,b){ var A=a.split("-").map(Number),B=b.split("-").map(Number); return (B[0]-A[0])*12+(B[1]-A[1]); }
   function monthsElapsed(m){ if(!m.enrolled) return 1; var e=monthDiffAB(m.enrolled.slice(0,7),TODAY.slice(0,7))+1; return Math.min(contractMonths(m),Math.max(1,e)); }
   function monthsLeftIncl(m){ return Math.max(0,contractMonths(m)-monthsElapsed(m)+1); }
-  function dueSoFar(m){ return monthsElapsed(m)*m.amount; }
+  /* pkg = how many months m.amount covers (1 = monthly fee, 3 = 3-month package, etc.) */
+  function pkgOf(m){ var p=Math.round(Number(m.pkg)||1); return p<1?1:p; }
+  function mfee(m){ return pkgOf(m)>1 ? m.amount/pkgOf(m) : m.amount; }
+  function ctotal(m){ return pkgOf(m)>1 ? m.amount : contractMonths(m)*m.amount; }
+  function feeLabel(m){ return pkgOf(m)>1 ? rs(m.amount)+" / "+pkgOf(m)+" mo" : rs(m.amount)+" / mo"; }
+  function dueSoFar(m){ return monthsElapsed(m)*mfee(m); }
   function creditOf(m){ return Math.max(0,paidAll(m)-dueSoFar(m)); }
   function owedNow(m){ return Math.max(0,dueSoFar(m)-paidAll(m)); }
-  function remainingTillExpiry(m){ return Math.max(0,contractMonths(m)*m.amount-paidAll(m)); }
-  function curAlloc(m){ var before=(monthsElapsed(m)-1)*m.amount; return Math.min(m.amount,Math.max(0,paidAll(m)-before)); }
+  function remainingTillExpiry(m){ return Math.max(0,ctotal(m)-paidAll(m)); }
+  function curAlloc(m){ var f=mfee(m), before=(monthsElapsed(m)-1)*f; return Math.min(f,Math.max(0,paidAll(m)-before)); }
   function curStatus(m){
     if(!m||m.amount<=0) return {st:"due",amt:0};
     var a=curAlloc(m);
-    if(a>=m.amount) return {st:"paid",amt:a};
+    if(a>=mfee(m)-0.5) return {st:"paid",amt:a};
     if(a>0) return {st:"part",amt:a};
     return {st:"due",amt:0};
   }
-  function monthsPaidCount(m){ var p=paidAll(m),n=0; for(var i=1;i<=contractMonths(m);i++){ if(p>=i*m.amount) n++; else break; } return n; }
+  function monthsPaidCount(m){ var p=paidAll(m),f=mfee(m),n=0; for(var i=1;i<=contractMonths(m);i++){ if(p>=i*f-0.5) n++; else break; } return n; }
   function addTxn(m,amt,method,note){ if(!Array.isArray(m.txns)) m.txns=[]; if(amt>0) m.txns.push({id:uid(),date:TODAY,amt:amt,method:method||"cash",note:note||""}); }
-  function markMonthPaid(m,method){ var st=curStatus(m); if(st.st==="paid") return; addTxn(m,m.amount-st.amt,method||"cash","this month"); m.later=false; }
+  function markMonthPaid(m,method){ var st=curStatus(m); if(st.st==="paid") return; addTxn(m,Math.round(mfee(m)-st.amt),method||"cash","this month"); m.later=false; }
   function adjustThisMonth(m,target,method){
     var st=curStatus(m), d=target-st.amt;
     if(d>0) addTxn(m,d,method||"cash","top-up");
@@ -393,17 +399,17 @@
     var collected=cashIn(k), total=0, remaining=0, count=0, paidCount=0, credit=0, dueThis=0;
     allMembers().forEach(function(x){
       var m=x.m; count++;
-      total+=contractMonths(m)*m.amount;
+      total+=ctotal(m);
       remaining+=remainingTillExpiry(m);
       credit+=creditOf(m);
-      dueThis+=m.amount;
+      dueThis+=mfee(m);
       if(curStatus(m).st==="paid") paidCount++;
     });
     return { total:total, collected:collected, pending:remaining, count:count, paidCount:paidCount, credit:credit, dueThis:dueThis };
   }
   function slotTotals(k,sl){
     var t=0,c=0;
-    sl.members.forEach(function(m){ t+=m.amount; c+=curAlloc(m); });
+    sl.members.forEach(function(m){ t+=mfee(m); c+=curAlloc(m); });
     return { total:t, collected:c, pending:Math.max(0,t-c) };
   }
   function payByDate(){
@@ -570,7 +576,7 @@
     return +(w[w.length-1].kg - w[0].kg).toFixed(1);
   }
   function waPay(m,sl){
-    var msg="Hi "+m.name.split(" ")[0]+", a gentle reminder that this month's contribution of "+rs(m.amount)+" is due between the "+ord(sl.startDay)+" and "+ord(sl.endDay)+". Thank you!";
+    var msg="Hi "+m.name.split(" ")[0]+", a gentle reminder that your pending amount of "+rs(owedNow(m))+" is due between the "+ord(sl.startDay)+" and "+ord(sl.endDay)+". Thank you!";
     return "https://wa.me/"+m.phone.replace(/\D/g,"")+"?text="+encodeURIComponent(msg);
   }
   function waRenew(m){
@@ -764,8 +770,12 @@
   function memberForm(id){
     return '<form class="member-form" data-member-form="'+id+'">'+
       '<input class="well" name="name" placeholder="Member name" maxlength="60" />'+
-      '<div class="form-row"><label class="field-label"><span>Total fee / month</span><input class="well" name="amount" type="number" min="0" placeholder="Rs" /></label>'+
-      '<label class="field-label"><span>Paid now</span><input class="well" name="paidnow" type="number" min="0" placeholder="Rs 0" /></label></div>'+
+      '<div class="form-row"><label class="field-label"><span>Amount Rs</span><input class="well" name="amount" type="number" min="0" placeholder="e.g. 8000" /></label>'+
+      '<label class="field-label"><span>Amount is for</span><div class="bchips" style="margin:0">'+
+      '<button type="button" class="bchip" data-pkg="1">1 mo</button><button type="button" class="bchip" data-pkg="3">3 mo</button>'+
+      '<button type="button" class="bchip" data-pkg="6">6 mo</button><input class="well" name="pkgc" type="number" min="1" max="24" placeholder="N" style="width:44px;padding:4px 6px;font-size:10px" /></div></label></div>'+
+      '<input type="hidden" name="pkg" value="1" />'+
+      '<div class="form-row"><label class="field-label"><span>Paid now</span><input class="well" name="paidnow" type="number" min="0" placeholder="Rs 0" /></label></div>'+
       '<p class="mono mf-prev" id="mf-prev" style="font-size:8.5px;letter-spacing:.06em;text-transform:uppercase">total Rs 0 \u00b7 paid Rs 0 \u00b7 remaining Rs 0</p>'+
       '<div class="bchips"><button type="button" class="bchip" data-method="cash">\ud83d\udcb5 cash</button><button type="button" class="bchip" data-method="online">\ud83d\udcf1 online</button><button type="button" class="bchip" data-later="1">\u23f3 pay later</button></div>'+
       '<input type="hidden" name="method" value="cash" /><input type="hidden" name="later" value="" />'+
@@ -1155,12 +1165,24 @@
     root.querySelectorAll("[data-member-form]").forEach(function(f){
       var updPrev=function(){
         var el=document.getElementById("mf-prev"); if(!el) return;
-        var fee=Math.round(Number(f.amount.value)||0), pn=Math.round(Number(f.paidnow.value)||0);
+        var fee=Math.round(Number(f.amount.value)||0), pn=Math.round(Number(f.paidnow.value)||0), pk=Math.max(1,Math.round(Number(f.pkg.value)||1));
         var rem=Math.max(0,fee-pn);
-        el.innerHTML='total <span class="c-ink">'+rs(fee)+'</span> \u00b7 paid <span class="c-lime">'+rs(pn)+'</span> \u00b7 remaining <span class="c-coin">'+rs(rem)+'</span>'+(pn>=fee&&fee>0?' \u00b7 <span class="c-pod">marks paid</span>':"");
+        el.innerHTML='total <span class="c-ink">'+rs(fee)+'</span> for '+pk+' mo ('+rs(Math.round(fee/pk))+'/mo) \u00b7 paid <span class="c-lime">'+rs(pn)+'</span> \u00b7 remaining <span class="c-coin">'+rs(rem)+'</span>'+(pn>=fee&&fee>0?' \u00b7 <span class="c-pod">fully paid</span>':"");
       };
       f.amount.addEventListener("input",updPrev);
       f.paidnow.addEventListener("input",updPrev);
+      f.querySelectorAll("[data-pkg]").forEach(function(btn){
+        if(btn.getAttribute("data-pkg")==="1") chipOn(btn,"#d9ff4a");
+        btn.onclick=function(){
+          f.pkg.value=btn.getAttribute("data-pkg"); f.pkgc.value="";
+          f.querySelectorAll("[data-pkg]").forEach(chipOff); chipOn(btn,"#d9ff4a"); updPrev();
+        };
+      });
+      f.pkgc.addEventListener("input",function(){
+        var v=Math.round(Number(f.pkgc.value)||0);
+        if(v>=1){ f.pkg.value=v; f.querySelectorAll("[data-pkg]").forEach(chipOff); }
+        updPrev();
+      });
       f.querySelectorAll("[data-batch]").forEach(function(btn){
         if(btn.getAttribute("data-batch")==="morning") chipOn(btn,"#ffb224");
         btn.onclick=function(){
@@ -1224,8 +1246,10 @@
           days:Math.max(1,Math.round(Number(f.days.value))||100),
           plan:f.plan.value, source:f.source.value, referral:f.referral.value.trim().slice(0,40),
           occ:(f.occ.value||"").trim().slice(0,40), med:(f.med.value||"").trim().slice(0,80),
-          blood:f.blood.value||"", mode:f.mode.value||"gym", later:f.later.value==="1", weights:[], txns:[]
+          blood:f.blood.value||"", mode:f.mode.value||"gym", later:f.later.value==="1", weights:[], txns:[],
+          pkg:Math.max(1,Math.round(Number(f.pkg.value)||1))
         };
+        if(nm.pkg>1) nm.days=Math.max(nm.days, nm.pkg*30);
         var bd0=parseBday(f.bday.value);
         Object.assign(nm, bd0?{bday:bd0.md,bdayY:bd0.y}:{bday:"",bdayY:""});
         var _unused=[nm]; _unused=null;
@@ -1732,7 +1756,8 @@
       h+='<form class="member-form" id="p-edit" style="margin-top:14px;border-radius:10px">'+
         '<input class="well" name="name" value="'+esc(m.name)+'" maxlength="60" />'+
         '<input class="well" name="phone" value="'+esc(m.phone)+'" placeholder="Phone" maxlength="16" />'+
-        '<div class="form-row"><label class="field-label"><span>Total fee / month</span><input class="well" name="amount" type="number" min="0" value="'+m.amount+'" /></label>'+
+        '<div class="form-row"><label class="field-label"><span>Amount Rs</span><input class="well" name="amount" type="number" min="0" value="'+m.amount+'" /></label>'+
+        '<label class="field-label"><span>For months</span><input class="well" name="pkg" type="number" min="1" max="24" value="'+pkgOf(m)+'" /></label>'+
         '<label class="field-label"><span>Paid this month</span><input class="well" name="paidnow" type="number" min="0" value="'+curAlloc(m)+'" /></label></div>'+
         '<div class="bchips"><button type="button" class="bchip pd-m on" data-pm="cash">\ud83d\udcb5 cash</button><button type="button" class="bchip pd-m" data-pm="online">\ud83d\udcf1 online</button></div>'+
         '<input type="hidden" name="pm" value="cash" />'+
@@ -1797,6 +1822,8 @@
         m.name=ef.name.value.trim()||m.name;
         m.phone=ef.phone.value.replace(/[^\d+]/g,"").slice(0,16);
         m.amount=Math.max(0,Math.round(Number(ef.amount.value)||0));
+        m.pkg=Math.max(1,Math.round(Number(ef.pkg.value)||1));
+        if(m.pkg>1) m.days=Math.max(Math.round(Number(ef.days.value))||100, m.pkg*30);
         m.enrolled=ef.enrolled.value||m.enrolled;
         m.days=Math.max(1,Math.round(Number(ef.days.value))||100);
         m.referral=ef.referral.value.trim().slice(0,40);
@@ -1825,7 +1852,7 @@
     h+='<div class="paydesk">'+
       '<div class="pd-line"><span class="tiny-label">this month</span>'+
       '<span class="pd-status '+(st.st==="paid"?"ok":st.st==="part"?"part":"due")+'">'+
-      (st.st==="paid"?"PAID \u00b7 "+rs(st.amt):st.st==="part"?"PART "+rs(st.amt)+" \u00b7 due "+rs(m.amount-st.amt):(m.later?"LATER \u00b7 due "+rs(m.amount):"DUE \u00b7 "+rs(m.amount)))+'</span>'+
+      (st.st==="paid"?"PAID \u00b7 "+rs(st.amt):st.st==="part"?"PART "+rs(st.amt)+" \u00b7 due "+rs(mfee(m)-st.amt):(m.later?"LATER \u00b7 due "+rs(mfee(m)):"DUE \u00b7 "+rs(mfee(m))))+'</span>'+
       '<span class="mono c-faint" style="font-size:9px">'+monthsLeftIncl(m)+' month'+(monthsLeftIncl(m)===1?"":"s")+' left</span></div>'+
       '<form class="pd-form" id="pd-form">'+
       '<input class="well" name="amt" type="number" min="0" placeholder="add payment Rs" />'+
@@ -1838,7 +1865,7 @@
 
     var refs=refsGiven(m), ls=lastSeen(m.id);
     h+='<div class="pinfo">'+
-      '<div><span class="tiny-label">Fee</span><p class="mono">'+rs(m.amount)+' / month</p></div>'+
+      '<div><span class="tiny-label">Fee</span><p class="mono">'+feeLabel(m)+(pkgOf(m)>1?' <span class="c-faint">('+rs(mfee(m))+'/mo)</span>':"")+'</p></div>'+
       '<div><span class="tiny-label">Start date</span><p class="mono">'+(m.enrolled?pShort(m.enrolled):"\u2014")+'</p></div>'+
       '<div><span class="tiny-label">End date</span><p class="mono" style="color:'+(left!==null?leftColor(left):"var(--ink)")+'">'+
         (e?pShort(e)+(left!==null?" \u00b7 "+(left<0?"expired":left+"d left"):""):"\u2014")+'</p></div>'+
