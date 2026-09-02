@@ -39,6 +39,7 @@
     { id:"closed", label:"Closed", color:"#ff4d6d" }
   ];
   var AFFIRM = [
+    "I am a super money magnet.",
     "Money flows to me easily \u2014 every class I coach multiplies it.",
     "I am building a gym that prints freedom, not just sweat.",
     "Every member I serve deeply pays me back tenfold.",
@@ -203,8 +204,25 @@
     };
   }
 
+  function emptyState(){
+    return {
+      v:3, slots:[
+        {id:uid()+11,startDay:1,endDay:5,members:[]},
+        {id:uid()+12,startDay:6,endDay:10,members:[]},
+        {id:uid()+13,startDay:11,endDay:15,members:[]},
+        {id:uid()+14,startDay:16,endDay:20,members:[]},
+        {id:uid()+15,startDay:21,endDay:25,members:[]},
+        {id:uid()+16,startDay:26,endDay:31,members:[]}
+      ],
+      payments:{}, partials:{}, days:{}, tasks:[], oneTime:[], attendance:{},
+      followups:[], leads:[], alerts:[],
+      settings:{ batchTimes:{ morning:"5 AM\u201312 PM", afternoon:"12 PM\u20135 PM", evening:"6 PM\u201311 PM" },
+        lock:{ enabled:false, minutes:10, pass:"", cred:null } }
+    };
+  }
   function load(){
     try{
+      if(localStorage.getItem(KEY+".fresh")==="1"){ var e0=emptyState(); localStorage.setItem(KEY,JSON.stringify(e0)); localStorage.removeItem(KEY+".fresh"); return e0; }
       var raw=localStorage.getItem(KEY);
       if(raw){
         var s=JSON.parse(raw);
@@ -398,8 +416,11 @@
   }
   function allMembers(){ var o=[]; state.slots.forEach(function(sl){ sl.members.forEach(function(m){ o.push({m:m,sl:sl}); }); }); return o; }
   function generalSlot(){
-    var s=state.slots.find(function(x){return x.startDay===1&&x.endDay===31;});
-    if(!s){ s={id:uid(),startDay:1,endDay:31,members:[]}; state.slots.push(s); state.slots.sort(function(a,b){return a.startDay-b.startDay;}); }
+    /* place new member in the window matching today's date */
+    var dnum=Number(TODAY.slice(8,10));
+    var s=state.slots.find(function(x){return dnum>=x.startDay&&dnum<=x.endDay;});
+    if(!s) s=state.slots[0];
+    if(!s){ s={id:uid(),startDay:1,endDay:5,members:[]}; state.slots.push(s); }
     return s;
   }
   function expiry(m){ return m.enrolled ? addDays(m.enrolled, m.days||100) : null; }
@@ -939,6 +960,18 @@
       '<div class="rstat"><span class="mono c-coin">'+wk.length+'</span><span>\u2264 7 days</span></div>'+
       '<div class="rstat"><span class="mono c-exp">'+mo.length+'</span><span>8\u201330 days</span></div></div>';
     if(!list.length) h+='<p class="empty-note" style="margin-top:14px">No enroll dates yet \u2014 tap \u21bb on a member in Roster.</p>';
+    if(ex.length){
+      h+='<div class="sec exp-sec"><p class="tiny-label" style="margin-bottom:8px;color:#ff8a99">\u26a0 expired members \u00b7 '+ex.length+' \u00b7 follow up to renew</p>';
+      ex.forEach(function(r){
+        h+='<div class="renew-row expired-row">'+avatar(r.m.name,true)+
+          '<div style="flex:1;min-width:0"><button type="button" class="link-name" data-profile="'+r.m.id+'">'+esc(r.m.name)+'</button>'+
+          '<p class="mono" style="font-size:8.5px;color:#ff8a99;margin-top:2px">expired '+(-r.left)+'d ago \u00b7 '+dShort(r.exp)+(r.m.phone?" \u00b7 +"+esc(r.m.phone):"")+'</p></div>'+
+          '<button type="button" class="mini-btn" data-exp-fu="'+r.m.id+'" title="Add follow-up">+fu</button>'+
+          '<button type="button" class="mini-btn renew" data-renew-now="'+r.m.id+'" title="Renew today">\u21bb</button>'+
+          (r.m.phone?'<a class="mini-btn wa" target="_blank" rel="noreferrer" href="'+waRenew(r.m)+'">WA</a>':"")+'</div>';
+      });
+      h+='</div>';
+    }
     function grp(title,color,rows){
       if(!rows.length) return "";
       var g='<div class="sec"><div class="rgroup-head"><i class="rgroup-dot" style="background:'+color+'"></i>'+
@@ -954,7 +987,7 @@
       });
       return g+'</div></div>';
     }
-    h+=grp("Expired","#ff4d6d",ex)+grp("This week","#ffb224",wk)+grp("This month","#c084fc",mo)+grp("Later","rgba(243,241,231,.4)",la);
+    h+=grp("This week","#ffb224",wk)+grp("This month","#c084fc",mo)+grp("Later","rgba(243,241,231,.4)",la);
     return h;
   }
 
@@ -1561,6 +1594,13 @@
         if(v&&/^\d{4}-\d{2}-\d{2}$/.test(v.trim())){ m.enrolled=v.trim(); save(); render(); }
       };
     });
+    root.querySelectorAll("[data-exp-fu]").forEach(function(b){
+      b.onclick=function(){
+        var m=findMember(Number(b.getAttribute("data-exp-fu"))); if(!m) return;
+        state.followups.push({id:uid(),text:"Renewal call: "+m.name+" (expired)",date:TODAY,done:false});
+        save(); render(); alert("Follow-up added for "+m.name);
+      };
+    });
     root.querySelectorAll("[data-renew-now]").forEach(function(b){
       b.onclick=function(){ var m=findMember(Number(b.getAttribute("data-renew-now"))); if(m){ m.enrolled=TODAY; save(); render(); } };
     });
@@ -1892,6 +1932,7 @@
 
     h+='<div class="prow-actions">'+
       '<button type="button" class="dashed-btn" id="p-renew" style="width:auto;padding:8px 12px">\u21bb Renew today</button>'+
+      '<button type="button" class="dashed-btn danger-btn" id="p-delete" style="width:auto;padding:8px 12px">\ud83d\uddd1 Delete profile</button>'+
       (m.phone?'<a class="dashed-btn" style="width:auto;padding:8px 12px" target="_blank" rel="noreferrer" href="https://wa.me/'+m.phone.replace(/\D/g,"")+'">WhatsApp</a>':"")+
       '</div>';
     h+='<button type="button" class="done-btn" id="p-done">close</button></div>';
@@ -1899,6 +1940,14 @@
     bindProfileShell(mo);
     document.getElementById("p-edit-toggle").onclick=function(){ profileEdit=true; renderProfile(); };
     document.getElementById("p-renew").onclick=function(){ m.enrolled=TODAY; save(); render(); };
+    document.getElementById("p-delete").onclick=function(){
+      if(!confirm("Delete "+m.name+" permanently? Payments, weights, diets and sessions for this member will be removed.")) return;
+      var id=m.id;
+      state.slots.forEach(function(s){ s.members=s.members.filter(function(x){return x.id!==id;}); });
+      Object.keys(state.attendance).forEach(function(x){ state.attendance[x]=state.attendance[x].filter(function(i){return i!==id;}); });
+      state.followups=state.followups.filter(function(f){ return !(f.auto&&f.auto.indexOf(":"+id+":")!==-1); });
+      profileId=null; save(); render();
+    };
     var pd=document.getElementById("pd-form");
     if(pd){
       pd.querySelectorAll("[data-pm]").forEach(function(b){
@@ -2563,7 +2612,7 @@
   function resetAll(){
     if(!confirm("Reset ALL data? Members, payments, weights, diets, sessions, alerts \u2014 everything will be erased.")) return;
     if((prompt('Type RESET to confirm:',"")||"").trim().toUpperCase()!=="RESET"){ alert("Cancelled \u2014 nothing was deleted."); return; }
-    try{ localStorage.removeItem(KEY); }catch(e){}
+    try{ localStorage.removeItem(KEY); localStorage.setItem(KEY+".fresh","1"); }catch(e){}
     location.reload();
   }
   function restoreData(file){
@@ -2638,16 +2687,11 @@
       '<span class="mono c-faint" id="st-face-msg" style="font-size:9px"></span></div>'+
       '<p class="carry-note">After the idle time the whole screen blurs with an hourglass until you unlock with password or Face ID.</p>'+
       '</div>'+
-      '<div class="set-block"><p class="tiny-label">\u2b07 download dashboard \u00b7 3 files</p>'+
-      '<div class="prow-actions">'+
-      '<button type="button" class="dashed-btn" id="dl-html" style="width:auto;padding:8px 12px">index.html</button>'+
-      '<button type="button" class="dashed-btn" id="dl-js" style="width:auto;padding:8px 12px">script.js</button>'+
-      '<button type="button" class="dashed-btn" id="dl-css" style="width:auto;padding:8px 12px">style.css</button></div>'+
-      '<p class="tiny-label" style="margin-top:12px">\ud83d\udee1 data backup</p>'+
+      '<div class="set-block"><p class="tiny-label">\ud83d\udee1 data backup</p>'+
       '<div class="prow-actions">'+
       '<button type="button" class="dashed-btn" id="bk-up" style="width:auto;padding:8px 12px">\u2b07 backup data</button>'+
       '<label class="dashed-btn" style="width:auto;padding:8px 12px;cursor:pointer;margin:0">\u2b06 restore<input type="file" id="bk-in" accept=".json,application/json" hidden /></label></div>'+
-      '<p class="carry-note">Download the 3 files and host them anywhere (Netlify drop). Backup saves every member, payment, weight & setting to one JSON file.</p>'+
+      '<p class="carry-note">Backup saves every member, payment, weight & setting to one JSON file.</p>'+
       '</div>'+
       '<div class="set-block"><p class="tiny-label">\ud83d\udcca excel export \u00b7 one click</p>'+
       '<div class="prow-actions"><button type="button" class="dashed-btn" id="xl-out" style="width:auto;padding:8px 12px">\ud83d\udcc8 export all data to Excel</button></div>'+
@@ -2673,13 +2717,6 @@
       L.pass=document.getElementById("st-pass").value;
       save(); close(); renderAlertChip();
     };
-    document.getElementById("dl-html").onclick=function(){
-      fetch("index.html").then(function(r){ if(!r.ok) throw 0; return r.text(); })
-        .then(function(t){ download("index.html",t); })
-        .catch(function(){ download("index.html","<!DOCTYPE html>\n"+document.documentElement.outerHTML); });
-    };
-    document.getElementById("dl-js").onclick=function(){ dlAsset("script.js","script",20000); };
-    document.getElementById("dl-css").onclick=function(){ dlAsset("style.css","style",20000); };
     document.getElementById("bk-up").onclick=backupData;
     document.getElementById("bk-in").onchange=function(e){
       var f=e.target.files&&e.target.files[0];
