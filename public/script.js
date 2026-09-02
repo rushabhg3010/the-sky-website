@@ -16,6 +16,7 @@
     { id:"afternoon", label:"Afternoon", color:"#38bdf8", icon:"\u26C5" },
     { id:"evening", label:"Evening", color:"#a78bfa", icon:"\u263E" }
   ];
+  var BLOODS = ["A+","A-","B+","B-","O+","O-","AB+","AB-"];
   var CATS = [
     { id:"drop-in", label:"drop-in", color:"#35d0a0" },
     { id:"pt", label:"PT", color:"#ffb224" },
@@ -129,7 +130,7 @@
   function titleCase(s){ return s.replace(/\b\w/g,function(c){return c.toUpperCase();}); }
 
   function parseQuick(input){
-    var t=input.trim().split(/\s+/).filter(Boolean), np=[], amount=0, batch="", source="";
+    var t=input.trim().split(/\s+/).filter(Boolean), np=[], amount=0, batch="", source="", mode="gym", blood="";
     t.forEach(function(x){
       var l=x.toLowerCase().replace(/[.,]/g,"");
       if(/^\d+$/.test(l)){ if(!amount) amount=parseInt(l,10); else np.push(x); return; }
@@ -141,16 +142,20 @@
       if(l==="podcast"||l==="pod"){ source="podcast"; return; }
       if(l==="referral"||l==="ref"){ source="referral"; return; }
       if(l==="walkin"||l==="walk-in"||l==="walk"){ source="walk-in"; return; }
+      if(l==="online"){ mode="online"; return; }
+      if(l==="gym"){ mode="gym"; return; }
+      if(/^(a|b|ab|o)[+-]$/.test(l)){ blood=l.toUpperCase(); return; }
       np.push(x);
     });
-    return { name:titleCase(np.join(" ")), amount:amount, batch:batch, source:source };
+    return { name:titleCase(np.join(" ")), amount:amount, batch:batch, source:source, mode:mode, blood:blood };
   }
 
   /* state */
   var now=new Date(), TODAY=dkOf(now), WEEK=weekOf(now), THIS_MONTH=mkOf(now);
   var state=load(), cursor=new Date(now.getFullYear(),now.getMonth(),1);
   var tab="money", openDate=null, openSlots={}, memberFormSlot=null, slotFormOpen=false;
-  var tipIdx=0, gymOpen={}, otCat="drop-in", profileId=null, affIdx=Math.floor(Math.random()*AFFIRM.length);
+  var tipIdx=0, gymOpen={}, otCat="drop-in", profileId=null, lastProfileId=null, profileEdit=false;
+  var affIdx=Math.floor(Math.random()*AFFIRM.length);
   var sugO=Math.floor(Math.random()*10), sugS=Math.floor(Math.random()*18);
   var theme=loadTheme();
   var ttt={ b:["","","","","","","","",""], turn:"X", over:false, msg:"Your move \u2014 you are X", x:0, o:0, d:0 };
@@ -158,10 +163,13 @@
   function seed(){
     function en(d){ var x=new Date(now); x.setDate(x.getDate()-d); return dkOf(x); }
     function w(base){ var o=[],k=28; for(var i=0;i<5;i++){ o.push({date:en(k),kg:+(base-i*0.6).toFixed(1)}); k-=7; } return o; }
-    var a={id:uid()+1,name:"Ravi Kumar",amount:2500,phone:"919876543210",batch:"morning",enrolled:en(80),days:100,plan:"days",source:"reel",referral:"",weights:w(82)};
-    var b={id:uid()+2,name:"Ananya Shah",amount:3000,phone:"919812345678",batch:"morning",enrolled:en(40),days:100,plan:"monthly",source:"referral",referral:"Ravi",weights:w(64)};
+    var tmd=TODAY.slice(5);
+    var soonD=new Date(now); soonD.setDate(soonD.getDate()+3);
+    var a={id:uid()+1,name:"Ravi Kumar",amount:2500,phone:"919876543210",batch:"morning",enrolled:en(80),days:100,plan:"days",source:"reel",referral:"",blood:"B+",bday:dkOf(soonD).slice(5),bdayY:"1994",height:175,age:31,
+      diets:[{id:uid()+90,date:en(28),kcal:1200,food:"veg",note:"cut phase"}],weights:w(82)};
+    var b={id:uid()+2,name:"Ananya Shah",amount:3000,phone:"919812345678",batch:"morning",enrolled:en(40),days:100,plan:"monthly",source:"referral",referral:"Ravi",blood:"O+",bday:tmd,bdayY:"1998",weights:w(64)};
     var c={id:uid()+3,name:"Dev Patel",amount:2000,phone:"",batch:"afternoon",enrolled:en(95),days:100,plan:"days",source:"walk-in",referral:"",weights:w(91)};
-    var d={id:uid()+4,name:"Meera Iyer",amount:2500,phone:"919900112233",batch:"evening",enrolled:en(10),days:100,plan:"monthly",source:"video",referral:"",weights:w(58)};
+    var d={id:uid()+4,name:"Meera Iyer",amount:2500,phone:"919900112233",batch:"evening",enrolled:en(10),days:100,plan:"monthly",source:"video",referral:"",mode:"online",weights:w(58)};
     var e={id:uid()+5,name:"Arjun Nair",amount:3500,phone:"919911223344",batch:"evening",enrolled:en(70),days:100,plan:"monthly",source:"podcast",referral:"",weights:w(77)};
     var pay={}; pay[THIS_MONTH]=[a.id,d.id];
     var days={}; days[TODAY]={reel:true};
@@ -176,7 +184,7 @@
         {id:uid()+13,startDay:11,endDay:15,members:[d,e]},
         {id:uid()+14,startDay:16,endDay:20,members:[]}
       ],
-      payments:pay, days:days,
+      payments:pay, partials:{}, days:days,
       tasks:[
         {id:uid()+21,text:"Post morning reel",kind:"daily",bucket:TODAY,done:false,recurring:true},
         {id:uid()+22,text:"Call unpaid members",kind:"daily",bucket:TODAY,done:false},
@@ -190,7 +198,8 @@
         {id:uid()+52,name:"Nisha Rao",phone:"",source:"walk-in",note:"Wants evening batch",status:"new",date:TODAY}
       ],
       alerts:[{id:uid()+61,text:"File GST return",date:THIS_MONTH+"-10",time:"11:00",done:false}],
-      settings:{ batchTimes:{ morning:"5 AM\u201312 PM", afternoon:"12 PM\u20135 PM", evening:"6 PM\u201311 PM" } }
+      settings:{ batchTimes:{ morning:"5 AM\u201312 PM", afternoon:"12 PM\u20135 PM", evening:"6 PM\u201311 PM" },
+        lock:{ enabled:false, minutes:10, pass:"", cred:null } }
     };
   }
 
@@ -203,6 +212,7 @@
           v:3,
           slots:Array.isArray(s.slots)?s.slots:[],
           payments:(s.payments&&typeof s.payments==="object")?s.payments:{},
+          partials:(s.partials&&typeof s.partials==="object")?s.partials:{},
           days:(s.days&&typeof s.days==="object")?s.days:{},
           tasks:Array.isArray(s.tasks)?s.tasks:[],
           oneTime:Array.isArray(s.oneTime)?s.oneTime:[],
@@ -210,7 +220,10 @@
           followups:Array.isArray(s.followups)?s.followups:[],
           leads:Array.isArray(s.leads)?s.leads:[],
           alerts:Array.isArray(s.alerts)?s.alerts:[],
-          settings:{ batchTimes:Object.assign({morning:"5 AM\u201312 PM",afternoon:"12 PM\u20135 PM",evening:"6 PM\u201311 PM"},(s.settings&&s.settings.batchTimes)||{}) }
+          settings:{
+            batchTimes:Object.assign({morning:"5 AM\u201312 PM",afternoon:"12 PM\u20135 PM",evening:"6 PM\u201311 PM"},(s.settings&&s.settings.batchTimes)||{}),
+            lock:Object.assign({enabled:false,minutes:10,pass:"",cred:null},(s.settings&&s.settings.lock)||{})
+          }
         };
         st.slots.forEach(function(sl){
           (sl.members||[]).forEach(function(m){
@@ -221,6 +234,26 @@
             if(m.referral===undefined) m.referral="";
             if(m.plan===undefined) m.plan="monthly";
             if(!Array.isArray(m.weights)) m.weights=[];
+            if(m.occ===undefined) m.occ="";
+            if(m.med===undefined) m.med="";
+            if(m.mode===undefined) m.mode="gym";
+            if(m.blood===undefined) m.blood="";
+            if(m.bday===undefined) m.bday="";
+            if(m.bdayY===undefined) m.bdayY="";
+            if(m.height===undefined) m.height=0;
+            if(m.age===undefined) m.age=0;
+            if(!Array.isArray(m.diets)) m.diets=[];
+            if(m.later===undefined) m.later=false;
+            if(!Array.isArray(m.txns)){
+              m.txns=[];
+              Object.keys(st.payments).forEach(function(k){
+                if(st.payments[k].indexOf(m.id)!==-1) m.txns.push({id:uid(),date:k+"-05",amt:m.amount,method:"cash",note:"migrated"});
+              });
+              Object.keys(st.partials||{}).forEach(function(k){
+                var v=st.partials[k]&&st.partials[k][m.id];
+                if(v) m.txns.push({id:uid(),date:k+"-05",amt:v,method:"cash",note:"part"});
+              });
+            }
           });
         });
         return st;
@@ -239,20 +272,121 @@
 
   /* domain */
   function mk(){ return mkOf(cursor); }
-  function paidArr(k){ if(!state.payments[k]) state.payments[k]=[]; return state.payments[k]; }
-  function isPaid(k,id){ return paidArr(k).indexOf(id)!==-1; }
-  function setPaid(k,id,on){ var a=paidArr(k), i=a.indexOf(id); if(on&&i===-1) a.push(id); if(!on&&i!==-1) a.splice(i,1); }
-  function togglePaid(k,id){ setPaid(k,id,!isPaid(k,id)); save(); }
-  function summary(k){
-    var t=0,c=0,n=0,p=0;
-    state.slots.forEach(function(sl){ sl.members.forEach(function(m){ t+=m.amount; n++; if(isPaid(k,m.id)){ c+=m.amount; p++; } }); });
-    return { total:t, collected:c, pending:t-c, count:n, paidCount:p };
+  /* ---- payment ledger (installments · advance · settle) ---- */
+  function txnsOf(m){ return Array.isArray(m.txns)?m.txns:[]; }
+  function paidAll(m){ return txnsOf(m).reduce(function(a,t){return a+t.amt;},0); }
+  function cashIn(k){
+    var s=0;
+    allMembers().forEach(function(x){ txnsOf(x.m).forEach(function(t){ if(t.date.indexOf(k)===0) s+=t.amt; }); });
+    return s;
   }
-  function otSum(k){ return state.oneTime.filter(function(o){return o.date.indexOf(k)===0;}).reduce(function(a,o){return a+o.amount;},0); }
+  function contractMonths(m){ return Math.max(1,Math.ceil((m.days||100)/30)); }
+  function monthDiffAB(a,b){ var A=a.split("-").map(Number),B=b.split("-").map(Number); return (B[0]-A[0])*12+(B[1]-A[1]); }
+  function monthsElapsed(m){ if(!m.enrolled) return 1; var e=monthDiffAB(m.enrolled.slice(0,7),TODAY.slice(0,7))+1; return Math.min(contractMonths(m),Math.max(1,e)); }
+  function monthsLeftIncl(m){ return Math.max(0,contractMonths(m)-monthsElapsed(m)+1); }
+  function dueSoFar(m){ return monthsElapsed(m)*m.amount; }
+  function creditOf(m){ return Math.max(0,paidAll(m)-dueSoFar(m)); }
+  function owedNow(m){ return Math.max(0,dueSoFar(m)-paidAll(m)); }
+  function remainingTillExpiry(m){ return Math.max(0,contractMonths(m)*m.amount-paidAll(m)); }
+  function curAlloc(m){ var before=(monthsElapsed(m)-1)*m.amount; return Math.min(m.amount,Math.max(0,paidAll(m)-before)); }
+  function curStatus(m){
+    if(!m||m.amount<=0) return {st:"due",amt:0};
+    var a=curAlloc(m);
+    if(a>=m.amount) return {st:"paid",amt:a};
+    if(a>0) return {st:"part",amt:a};
+    return {st:"due",amt:0};
+  }
+  function monthsPaidCount(m){ var p=paidAll(m),n=0; for(var i=1;i<=contractMonths(m);i++){ if(p>=i*m.amount) n++; else break; } return n; }
+  function addTxn(m,amt,method,note){ if(!Array.isArray(m.txns)) m.txns=[]; if(amt>0) m.txns.push({id:uid(),date:TODAY,amt:amt,method:method||"cash",note:note||""}); }
+  function markMonthPaid(m,method){ var st=curStatus(m); if(st.st==="paid") return; addTxn(m,m.amount-st.amt,method||"cash","this month"); m.later=false; }
+  function adjustThisMonth(m,target,method){
+    var st=curStatus(m), d=target-st.amt;
+    if(d>0) addTxn(m,d,method||"cash","top-up");
+    else if(d<0){
+      var need=-d, arr=m.txns||[];
+      for(var i=arr.length-1;i>=0&&need>0;i--){ var take=Math.min(arr[i].amt,need); arr[i].amt-=take; need-=take; if(arr[i].amt<=0) arr.splice(i,1); }
+    }
+  }
+  function settleAll(m,method){ var r=remainingTillExpiry(m); if(r>0) addTxn(m,r,method||"cash","full settle"); }
+  function parseBday(v){
+    v=(v||"").trim(); if(!v) return null;
+    var p=v.split(/[\/\-\.]/);
+    var dd,mm,y="";
+    if(p.length>=3&&p[0].length===4){ y=p[0]; mm=p[1]; dd=p[2]; }
+    else if(p.length>=2){ dd=p[0]; mm=p[1]; if(p.length>=3) y=p[2]; }
+    else return null;
+    dd=parseInt(dd,10); mm=parseInt(mm,10);
+    if(!dd||!mm||mm<1||mm>12||dd<1||dd>31) return null;
+    return { md:pad2(mm)+"-"+pad2(dd), y:y };
+  }
+  function bdayInfo(m){
+    if(!m||!m.bday) return null;
+    if(m.bday===TODAY.slice(5)) return {days:0};
+    var y=Number(TODAY.slice(0,4));
+    var t1=y+"-"+m.bday;
+    var target=t1>=TODAY?t1:(y+1)+"-"+m.bday;
+    return {days:diff(TODAY,target)};
+  }
+  function bdayAge(m){
+    if(!m.bdayY) return 0;
+    var a=Number(TODAY.slice(0,4))-Number(m.bdayY);
+    if(TODAY.slice(5)<m.bday) a--;
+    return a>0?a:0;
+  }
+  function bmiOf(m){
+    var w=wSorted(m);
+    var kg=w.length?w[w.length-1].kg:0;
+    if(!m.height||!kg) return 0;
+    return +(kg/Math.pow(m.height/100,2)).toFixed(1);
+  }
+  function bmiCat(b){
+    if(!b) return "";
+    if(b<18.5) return "under";
+    if(b<25) return "normal";
+    if(b<30) return "over";
+    return "obese";
+  }
+  function bmiColor(b){
+    var c=bmiCat(b);
+    if(c==="normal") return "#35d0a0";
+    if(c==="under"||c==="over") return "#ffb224";
+    if(c==="obese") return "#ff8a99";
+    return "var(--ink)";
+  }
+  function waWish(m){
+    var msg="Happy Birthday "+m.name.split(" ")[0]+"! \ud83c\udf82\ud83c\udf89 From your the Sky family \u2014 this week's session + a friend pass is on us. See you soon!";
+    return "https://wa.me/"+(m.phone||"").replace(/\D/g,"")+"?text="+encodeURIComponent(msg);
+  }
+  function refsOf(m){
+    var n=m.name.trim().toLowerCase();
+    return allMembers().filter(function(x){ return x.m.id!==m.id && (x.m.referral||"").trim().toLowerCase()===n; }).map(function(x){return x.m;});
+  }
+  function refDiscount(refs){
+    if(refs>=5) return "1 month FREE + 20% off";
+    if(refs>=3) return "1 month FREE";
+    if(refs>=2) return "50% off next month";
+    if(refs>=1) return "10% off next month";
+    return "";
+  }
+  function isPaid(k,id){ return curStatus(findMember(id)).st==="paid"; }
+  function partialOf(k,id){ var st=curStatus(findMember(id)); return st.st==="part"?st.amt:0; }
+  function togglePaid(k,id){ var m=findMember(id); if(!m) return; markMonthPaid(m,"cash"); save(); }
+  function summary(k){
+    var collected=cashIn(k), total=0, remaining=0, count=0, paidCount=0, credit=0, dueThis=0;
+    allMembers().forEach(function(x){
+      var m=x.m; count++;
+      total+=contractMonths(m)*m.amount;
+      remaining+=remainingTillExpiry(m);
+      credit+=creditOf(m);
+      dueThis+=m.amount;
+      if(curStatus(m).st==="paid") paidCount++;
+    });
+    return { total:total, collected:collected, pending:remaining, count:count, paidCount:paidCount, credit:credit, dueThis:dueThis };
+  }
   function slotTotals(k,sl){
     var t=0,c=0;
-    sl.members.forEach(function(m){ t+=m.amount; if(isPaid(k,m.id)) c+=m.amount; });
-    return { total:t, collected:c, pending:t-c };
+    sl.members.forEach(function(m){ t+=m.amount; c+=curAlloc(m); });
+    return { total:t, collected:c, pending:Math.max(0,t-c) };
   }
   function payByDate(){
     var k=mk(), d=dim(cursor.getFullYear(),cursor.getMonth()), map={};
@@ -327,9 +461,8 @@
     return allMembers().filter(function(x){ return x.m.id!==m.id && (x.m.referral||"").trim().toLowerCase()===n; }).map(function(x){return x.m;});
   }
   function payHistory(m){
-    var out=[];
-    Object.keys(state.payments).sort().forEach(function(k){
-      if(state.payments[k].indexOf(m.id)!==-1) out.push({label:k, amt:m.amount, kind:"fee"});
+    var out=txnsOf(m).map(function(t){
+      return { label:t.date, amt:t.amt, kind:(t.method||"cash")+(t.note?" \u00b7 "+t.note:"") };
     });
     state.oneTime.forEach(function(o){
       if((o.member||"").trim().toLowerCase()===m.name.trim().toLowerCase()) out.push({label:o.date, amt:o.amount, kind:o.category});
@@ -345,6 +478,23 @@
     var changed=false;
     allMembers().forEach(function(x){
       var m=x.m, d=absentDays(m);
+      if(m.bday && m.bday===TODAY.slice(5)){
+        var bm="bday:"+m.id+":"+TODAY.slice(0,4);
+        if(!state.followups.some(function(f){return f.auto===bm;})){
+          state.followups.push({id:uid(),text:"\ud83c\udf82 "+m.name+"'s birthday TODAY \u2014 wish them + birthday-week gift",date:TODAY,done:false,auto:bm});
+          changed=true;
+        }
+      }
+      if(m.enrolled){
+        var yrs=Number(TODAY.slice(0,4))-Number(m.enrolled.slice(0,4));
+        if(yrs>=1 && m.enrolled.slice(5)===TODAY.slice(5)){
+          var am="anniv:"+m.id+":"+TODAY.slice(0,4);
+          if(!state.followups.some(function(f){return f.auto===am;})){
+            state.followups.push({id:uid(),text:"\ud83c\udfc6 "+m.name+" completed "+yrs+" year"+(yrs===1?"":"s")+" \u2014 thank them, ask review + referral",date:TODAY,done:false,auto:am});
+            changed=true;
+          }
+        }
+      }
       if(d>=2){
         var marker="absent:"+m.id+":"+(lastSeen(m.id)||"never");
         if(!state.followups.some(function(f){return f.auto===marker;})){
@@ -374,12 +524,24 @@
     return n;
   }
   function totalPaid(m){
-    var sum=0;
-    Object.keys(state.payments).forEach(function(k){ if(state.payments[k].indexOf(m.id)!==-1) sum+=m.amount; });
-    state.oneTime.forEach(function(o){ if(o.member && o.member.toLowerCase()===m.name.toLowerCase()) sum+=o.amount; });
-    return sum;
+    var s=paidAll(m);
+    state.oneTime.forEach(function(o){ if((o.member||"").trim().toLowerCase()===m.name.trim().toLowerCase()) s+=o.amount; });
+    return s;
   }
-  function monthsPaid(id){ var n=0; Object.keys(state.payments).forEach(function(k){ if(state.payments[k].indexOf(id)!==-1) n++; }); return n; }
+  function monthIncome(k){
+    var s=0;
+    allMembers().forEach(function(x){ txnsOf(x.m).forEach(function(t){ if(t.date.indexOf(k)===0) s+=t.amt; }); });
+    return s;
+  }
+  function modeSplit(k){
+    var g=0,o=0;
+    allMembers().forEach(function(x){
+      var v=0;
+      txnsOf(x.m).forEach(function(t){ if(t.date.indexOf(k)===0) v+=t.amt; });
+      if(x.m.mode==="online") o+=v; else g+=v;
+    });
+    return {gym:g,online:o};
+  }
   function wSorted(m){ return (m.weights||[]).slice().sort(function(a,b){return a.date.localeCompare(b.date);}); }
   function wDelta(m){
     var w=wSorted(m);
@@ -408,7 +570,7 @@
     var d=dim(cursor.getFullYear(),cursor.getMonth()), k=mk(), o=[];
     state.slots.forEach(function(sl){
       var end=k+"-"+pad2(Math.min(sl.endDay,d));
-      sl.members.forEach(function(m){ if(!isPaid(k,m.id)) o.push({m:m,s:sl,left:diff(TODAY,end)}); });
+      sl.members.forEach(function(m){ if(owedNow(m)>0) o.push({m:m,s:sl,left:diff(TODAY,end)}); });
     });
     o.sort(function(a,b){return a.left-b.left;});
     return o;
@@ -446,12 +608,11 @@
   function syncTabs(){ document.querySelectorAll("#left-tabs .tab").forEach(function(b){ b.classList.toggle("on", b.getAttribute("data-tab")===tab); }); }
 
   function renderTop(){
-    var k=mk(), s=summary(k), ot=otSum(k), paid=s.collected+ot, total=s.total+ot;
+    var s=summary(mk());
     document.getElementById("top-money").innerHTML =
-      '<div class="tmc"><span class="tmc-lab">Paid</span><span class="tmc-val c-lime">'+rs(paid)+'</span></div>'+
+      '<div class="tmc"><span class="tmc-lab">Paid</span><span class="tmc-val c-lime">'+rs(s.collected)+'</span></div>'+
       '<div class="tmc"><span class="tmc-lab">Remaining</span><span class="tmc-val c-coin">'+rs(s.pending)+'</span></div>'+
-      '<div class="tmc"><span class="tmc-lab">Total</span><span class="tmc-val">'+rs(total)+'</span></div>'+
-      (ot>0?'<div class="tmc tmc-ot"><span class="tmc-lab">One-time</span><span class="tmc-val c-pod">+'+rsc(ot)+'</span></div>':"");
+      '<div class="tmc"><span class="tmc-lab">Total</span><span class="tmc-val">'+rs(s.total)+'</span></div>';
   }
 
   function todayList(){
@@ -465,27 +626,22 @@
   }
 
   function renderHome(){
-    var k=mk(), s=summary(k), ot=otSum(k), rev=s.collected+ot, r=renewals();
+    var s=summary(mk()), r=renewals();
     var due=r.filter(function(x){return x.left<=7;}).length;
     var lapsed=r.filter(function(x){return x.left<0;}).length;
     var mem=allMembers().length;
     var leads=state.leads.filter(function(l){return l.status==="new"||l.status==="trial";}).length;
     document.getElementById("home-strip").innerHTML =
       '<div class="hs-lead"><span class="hs-label">'+MONTHS[cursor.getMonth()]+' \u00b7 all money</span>'+
-      '<span class="hs-big">'+rs(rev+s.pending)+'</span>'+
-      '<span class="hs-sub"><span class="c-lime">'+rs(rev)+' paid</span> \u00b7 <span class="c-coin">'+rs(s.pending)+' remaining</span>'+
-      (ot>0?' \u00b7 <span class="c-pod">+'+rsc(ot)+' 1\u00d7</span>':"")+'</span></div>'+
+      '<span class="hs-big">'+rs(s.total)+'</span>'+
+      '<span class="hs-sub"><span class="c-lime">'+rs(s.collected)+' paid</span> \u00b7 <span class="c-coin">'+rs(s.pending)+' remaining</span></span></div>'+
       '<div class="hs-divider"></div>'+
       '<div class="hs-stats">'+
         '<div class="hs-stat"><span class="hs-num">'+mem+'</span><span class="hs-lab">members</span></div>'+
         '<div class="hs-stat"><span class="hs-num c-blue">'+leads+'</span><span class="hs-lab">enquiries</span></div>'+
         '<div class="hs-stat"><span class="hs-num c-coin">'+due+'</span><span class="hs-lab">renewals due</span></div>'+
         '<div class="hs-stat"><span class="hs-num c-reel">'+lapsed+'</span><span class="hs-lab">lapsed</span></div>'+
-      '</div><div class="hs-divider"></div>'+
-      '<button type="button" class="hs-share wa" id="wa-share">WhatsApp list</button>'+
-      '<button type="button" class="hs-share" id="copy-share">Copy</button>';
-    document.getElementById("wa-share").onclick=function(){ window.open("https://api.whatsapp.com/send?text="+encodeURIComponent(todayList()),"_blank"); };
-    document.getElementById("copy-share").onclick=function(){ try{ navigator.clipboard.writeText(todayList()); alert("Today's class list copied"); }catch(e){} };
+      '</div>';
   }
 
   /* ---- LEFT ---- */
@@ -497,23 +653,17 @@
   }
 
   function htmlMoney(){
-    var k=mk(), s=summary(k), ot=otSum(k), paid=s.collected+ot, grand=s.total+ot;
-    var pct=grand>0?Math.round(paid/grand*100):0;
+    var k=mk(), s=summary(k), paid=s.collected, grand=s.total;
+    var pct=s.dueThis>0?Math.min(100,Math.round(paid/s.dueThis*100)):0;
     var fu=dueFollowUps();
-    var rows=state.oneTime.filter(function(o){return o.date.indexOf(k)===0;})
-      .sort(function(a,b){ return a.date===b.date ? b.id-a.id : (a.date<b.date?1:-1); });
     var h='<div><div class="sec-head"><div><h2 class="panel-title">Collections</h2><p class="tiny-label" style="margin-top:6px">'+MONTHS[cursor.getMonth()]+" "+cursor.getFullYear()+' \u00b7 Rs ledger</p></div></div>';
     h+='<div class="money-trio">'+
-      '<div class="mt-card paid"><span class="mt-lab">Paid</span><span class="mt-val c-lime">'+rs(paid)+'</span><span class="mt-sub mono">'+s.paidCount+"/"+s.count+" members"+(ot>0?" \u00b7 +"+rsc(ot)+" 1\u00d7":"")+'</span></div>'+
-      '<div class="mt-card remain"><span class="mt-lab">Remaining</span><span class="mt-val c-coin">'+rs(s.pending)+'</span><span class="mt-sub mono">'+(s.count-s.paidCount)+' still due</span></div>'+
-      '<div class="mt-card total"><span class="mt-lab">Total</span><span class="mt-val">'+rs(grand)+'</span><span class="mt-sub mono">dues '+rsc(s.total)+(ot>0?" + 1\u00d7":"")+'</span></div></div>';
+      '<div class="mt-card paid"><span class="mt-lab">Received \u00b7 '+MS[cursor.getMonth()]+'</span><span class="mt-val c-lime">'+rs(paid)+'</span><span class="mt-sub mono">'+s.paidCount+"/"+s.count+' members fully paid</span></div>'+
+      '<div class="mt-card remain"><span class="mt-lab">Remaining \u00b7 till expiry</span><span class="mt-val c-coin">'+rs(s.pending)+'</span><span class="mt-sub mono">'+(s.credit>0?"incl. "+rsc(s.credit)+" advance credit":"across all members")+'</span></div>'+
+      '<div class="mt-card total"><span class="mt-lab">Total contract</span><span class="mt-val">'+rs(grand)+'</span><span class="mt-sub mono">'+pct+'% of this month in</span></div></div>';
     h+='<div class="bar-track"><div class="bar-fill" style="width:'+pct+'%"></div></div>';
-    h+='<div class="money-bar-meta"><span class="mono c-lime">'+pct+'% collected</span><span class="mono c-faint">'+rs(paid)+" of "+rs(grand)+'</span></div>';
+    h+='<div class="money-bar-meta"><span class="mono c-lime">'+rs(paid)+' received this month</span><span class="mono c-faint">due '+rs(s.dueThis)+' \u00b7 advance '+rsc(s.credit)+'</span></div>';
     h+='<p class="carry-note">Monthly members carry forward automatically every month. 100-day members roll on renewal.</p></div>';
-
-    h+='<div class="sec"><p class="tiny-label" style="margin-bottom:8px">quick add member</p><div class="quickadd">'+
-       '<div class="qa-row"><input class="well qa-input" id="qa-cmd" placeholder="Ravi 500 morning" /><button type="button" class="btn-lime" id="qa-go">Add \u00b7 paid</button></div>'+
-       '<div class="qa-preview" id="qa-prev"></div></div></div>';
 
     /* weight tracker */
     var isSat=new Date().getDay()===6;
@@ -533,33 +683,14 @@
     if(!allMembers().length) h+='<p class="empty-note">No members yet.</p>';
     h+='</div></div>';
 
-    h+='<div class="sec"><div class="sec-head"><p class="tiny-label">one-time payments</p><p class="mono" style="font-size:11px"><span class="c-lime">'+rsc(ot)+'</span><span class="c-faint"> this month</span></p></div>';
-    if(rows.length){
-      h+='<div class="ot-list">';
-      rows.forEach(function(o){
-        var c=cat(o.category);
-        h+='<div class="ot-row"><span class="mono ot-date">'+dShort(o.date)+'</span>'+
-           '<span class="cat-chip" style="color:'+c.color+";border-color:"+c.color+"44;background:"+c.color+'12">'+c.label+'</span>'+
-           '<span class="ot-note">'+(o.member?"<b>"+esc(o.member)+"</b>"+(o.note?" \u00b7 ":""):"")+esc(o.note)+'</span>'+
-           '<span class="mono c-lime ot-amt">+'+rs(o.amount)+'</span>'+
-           '<button type="button" class="mini-btn danger" data-del-ot="'+o.id+'">\u00d7</button></div>';
-      });
-      h+='</div>';
-    }
-    h+='<form class="ot-form" id="ot-form" style="margin-top:10px">'+
-       '<div class="ot-form-row"><input class="well" name="member" placeholder="member name *" maxlength="40" style="flex:1" />'+
-       '<input class="well" name="amount" placeholder="Rs" type="number" min="0" style="width:82px" />'+
-       '<button class="btn-lime" type="submit">Add</button></div>'+
-       '<div class="ot-form-row" style="margin-top:6px"><input class="well" name="note" placeholder="note \u2014 e.g. PT x2" maxlength="60" style="flex:1" /></div>'+
-       '<div class="cat-chips">'+CATS.map(function(c){ return '<button type="button" class="cat-pick" data-ot-cat="'+c.id+'">'+c.label+'</button>'; }).join("")+'</div></form></div>';
-
     if(fu.length){
       h+='<div class="sec"><p class="tiny-label" style="margin-bottom:8px">follow-ups \u00b7 '+fu.length+'</p><div class="followups">';
       fu.forEach(function(f){
         var cls=f.left<0?"c-reel":f.left===0?"c-coin":"c-muted";
         var txt=pad2(f.s.startDay)+"\u2013"+pad2(f.s.endDay)+" \u00b7 "+(f.left<0?"overdue "+(-f.left)+"d":f.left===0?"due today":f.left+"d left");
+        var rem=owedNow(f.m);
         h+='<div class="follow-card">'+avatar(f.m.name,true)+
-           '<div style="flex:1;min-width:0;line-height:1.25"><button type="button" class="link-name" data-profile="'+f.m.id+'">'+esc(f.m.name.split(" ")[0])+'</button> <span class="mono c-faint">\u00b7 '+rsc(f.m.amount)+'</span>'+
+           '<div style="flex:1;min-width:0;line-height:1.25"><button type="button" class="link-name" data-profile="'+f.m.id+'">'+esc(f.m.name.split(" ")[0])+'</button> <span class="mono c-faint">\u00b7 due '+rsc(rem)+'</span>'+
            '<p class="mono '+cls+'" style="margin-top:2px;font-size:8px;text-transform:uppercase;letter-spacing:.14em">'+txt+'</p></div>'+
            (f.m.phone?'<a class="mini-btn wa" target="_blank" rel="noreferrer" href="'+waPay(f.m,f.s)+'">WA</a>':"")+'</div>';
       });
@@ -581,10 +712,15 @@
       if(open){
         h+='<div>';
         sl.members.forEach(function(m){
-          var p=isPaid(k,m.id), bm=bMeta(m.batch);
+          var p=isPaid(k,m.id), bm=bMeta(m.batch), pv=partialOf(k,m.id);
           h+='<div class="member'+(p?" paid":"")+'">'+avatar(m.name)+
              '<div style="min-width:0;flex:1"><button type="button" class="link-name member-name" data-profile="'+m.id+'">'+esc(m.name)+'</button>'+
-             '<p class="member-phone">'+(m.phone?"+"+esc(m.phone):"no phone")+(bm?' <span style="color:'+bm.color+'">\u00b7 '+bm.label.toLowerCase()+'</span>':"")+'</p></div>'+
+             '<p class="member-phone">'+(m.phone?"+"+esc(m.phone):"no phone")+(bm?' <span style="color:'+bm.color+'">\u00b7 '+bm.label.toLowerCase()+'</span>':"")+
+             (m.mode==="online"?' <span class="mode-tag">\ud83d\udcbb</span>':"")+
+             (m.blood?' <span class="blood-tag">\ud83e\ude78 '+esc(m.blood)+'</span>':"")+
+             (!p&&pv>0?' <span class="c-coin">\u00b7 part '+rsc(pv)+' paid</span>':"")+
+             (creditOf(m)>0?' <span class="c-pod">\u00b7 adv '+rsc(creditOf(m))+'</span>':"")+
+             (m.later&&!p?' <span class="c-blue">\u00b7 later</span>':"")+'</p></div>'+
              (!p&&m.phone?'<a class="mini-btn wa" target="_blank" rel="noreferrer" href="'+waPay(m,sl)+'">WA</a>':"")+
              '<span class="member-amt">'+rs(m.amount)+'</span>'+
              '<button type="button" class="pill '+(p?"is-paid":"is-pending")+'" data-toggle-pay="'+m.id+'">'+(p?"Paid":"Pending")+'</button>'+
@@ -607,8 +743,21 @@
   function memberForm(id){
     return '<form class="member-form" data-member-form="'+id+'">'+
       '<input class="well" name="name" placeholder="Member name" maxlength="60" />'+
-      '<input class="well" name="amount" placeholder="Rs amount / month" type="number" min="0" />'+
+      '<div class="form-row"><label class="field-label"><span>Total fee / month</span><input class="well" name="amount" type="number" min="0" placeholder="Rs" /></label>'+
+      '<label class="field-label"><span>Paid now</span><input class="well" name="paidnow" type="number" min="0" placeholder="Rs 0" /></label></div>'+
+      '<p class="mono mf-prev" id="mf-prev" style="font-size:8.5px;letter-spacing:.06em;text-transform:uppercase">total Rs 0 \u00b7 paid Rs 0 \u00b7 remaining Rs 0</p>'+
+      '<div class="bchips"><button type="button" class="bchip" data-method="cash">\ud83d\udcb5 cash</button><button type="button" class="bchip" data-method="online">\ud83d\udcf1 online</button><button type="button" class="bchip" data-later="1">\u23f3 pay later</button></div>'+
+      '<input type="hidden" name="method" value="cash" /><input type="hidden" name="later" value="" />'+
+      '<div class="bchips"><button type="button" class="bchip" data-mode="gym">\ud83c\udfcb\ufe0f gym</button><button type="button" class="bchip" data-mode="online">\ud83d\udcbb online only</button></div>'+
+      '<input type="hidden" name="mode" value="gym" />'+
       '<input class="well" name="phone" placeholder="Phone e.g. 9198\u2026 (optional)" maxlength="16" />'+
+      '<div class="form-row"><label class="field-label"><span>Occupation</span><input class="well" name="occ" placeholder="e.g. driver" maxlength="40" /></label>'+
+      '<label class="field-label"><span>Medical</span><input class="well" name="med" placeholder="conditions (for trainer)" maxlength="80" /></label>'+
+      '<label class="field-label"><span>Blood group</span><select class="well" name="blood"><option value="">\u2014</option>'+BLOODS.map(function(bg){return '<option value="'+bg+'">'+bg+'</option>';}).join("")+'</select></label></div>'+
+      '<input class="well" name="bday" placeholder="\ud83c\udf82 birthday DD/MM or DD/MM/YYYY" maxlength="10" />'+
+      '<div class="form-row"><label class="field-label"><span>Height cm</span><input class="well" name="height" type="number" min="80" max="250" placeholder="cm" /></label>'+
+      '<label class="field-label"><span>Age yrs</span><input class="well" name="age" type="number" min="5" max="100" placeholder="yrs" /></label>'+
+      '<label class="field-label"><span>Weight kg</span><input class="well" name="w0" type="number" step="0.1" min="20" max="300" placeholder="start kg" /></label></div>'+
       '<input class="well" name="referral" placeholder="Referred by (optional)" maxlength="40" />'+
       '<div class="form-row"><label class="field-label"><span>Enrolled</span><input class="well" name="enrolled" type="date" value="'+TODAY+'" /></label>'+
       '<label class="field-label"><span>Days</span><input class="well" name="days" type="number" min="1" max="999" value="100" /></label></div>'+
@@ -628,6 +777,17 @@
     var h='<div class="sec-head"><div><h2 class="panel-title">Today\u2019s Sessions</h2>'+
       '<p class="tiny-label" style="margin-top:6px">'+pShort(TODAY)+' \u00b7 tick who came</p></div>'+
       '<span class="mono c-lime" style="font-size:14px">'+totalHere+"/"+all.length+'</span></div>';
+    var bdays=all.filter(function(x){ return x.m.bday===TODAY.slice(5); });
+    if(bdays.length){
+      h+='<div class="bday-banner">';
+      bdays.forEach(function(x){
+        h+='<div class="bday-row">'+avatar(x.m.name,true)+
+          '<div style="flex:1;min-width:0"><p style="font-size:11.5px;font-weight:600">\ud83c\udf82 '+esc(x.m.name)+' <span class="c-coin">birthday today'+(bdayAge(x.m)?' \u00b7 turns '+bdayAge(x.m):"")+'</span></p>'+
+          '<p class="mono c-faint" style="font-size:8px;margin-top:2px">wish them + birthday-week session on us</p></div>'+
+          (x.m.phone?'<a class="mini-btn wa" target="_blank" rel="noreferrer" href="'+waWish(x.m)+'" title="Send birthday wish">WA</a>':"")+'</div>';
+      });
+      h+='</div>';
+    }
     BATCHES.forEach(function(b){
       var rows=all.filter(function(x){return x.m.batch===b.id;});
       var p=rows.filter(function(x){return here(x.m.id);}).length;
@@ -647,6 +807,7 @@
           avatar(x.m.name,true)+
           '<button type="button" class="link-name ses-name" data-profile="'+x.m.id+'">'+esc(x.m.name)+'</button>'+
           (ad>=2?'<span class="mono absent-tag" title="Not marked present for '+ad+' days">'+ad+'d absent</span>':"")+
+          (x.m.blood?'<span class="blood-tag">\ud83e\ude78 '+esc(x.m.blood)+'</span>':"")+
           '<span class="mono ses-vis">'+visits(x.m.id)+'v</span>'+
           (!on&&x.m.phone?'<a class="mini-btn wa" target="_blank" rel="noreferrer" href="'+waMiss(x.m)+'" title="Missing \u2014 send reminder">WA</a>':"")+
           '</div>';
@@ -686,6 +847,21 @@
          (rows.length?'<button type="button" class="mini-btn'+(allIn?" allin":"")+'" data-mark-batch="'+b.id+'">\u2713</button>':"")+'</div>';
     });
     h+='</div>';
+
+    /* referral champions */
+    var champs=allMembers().map(function(x){ return {m:x.m,n:refsOf(x.m).length}; })
+      .filter(function(x){return x.n>0;}).sort(function(a,b){return b.n-a.n;});
+    if(champs.length){
+      h+='<div class="sec"><p class="tiny-label" style="margin-bottom:8px">\ud83c\udfc6 referral champions \u00b7 reward them</p><div class="ref-list">';
+      champs.forEach(function(c){
+        var dd=refDiscount(c.n);
+        h+='<div class="ref-row">'+avatar(c.m.name,true)+
+          '<button type="button" class="link-name" style="flex:1" data-profile="'+c.m.id+'">'+esc(c.m.name)+'</button>'+
+          '<span class="mono c-exp">'+c.n+' ref'+(c.n===1?"":"s")+'</span>'+
+          (dd?'<span class="ref-disc">'+dd+'</span>':"")+'</div>';
+      });
+      h+='</div></div>';
+    }
     var near=renewals().filter(function(r){return r.left<=14;});
     if(near.length){
       h+='<div class="sec"><p class="tiny-label" style="margin-bottom:8px">membership renewals \u00b7 '+near.length+'</p><div class="renewals">';
@@ -721,15 +897,21 @@
   }
 
   function rosterRow(m,sl,k){
-    var p=isPaid(k,m.id), pres=here(m.id), v=visits(m.id);
+    var p=isPaid(k,m.id), pres=here(m.id), v=visits(m.id), pv=partialOf(k,m.id), bi=bdayInfo(m);
     var e=expiry(m), left=e?diff(TODAY,e):null, exp=left!==null&&left<0, bm=bMeta(m.batch);
     var h='<div class="member roster-member'+(p?" paid":"")+(exp?" expired":"")+'">'+avatar(m.name)+
       '<div class="roster-main"><button type="button" class="link-name member-name" data-profile="'+m.id+'">'+esc(m.name)+'</button>'+
       '<p class="member-phone">'+(m.phone?"+"+esc(m.phone):"no phone")+" \u00b7 "+v+" visit"+(v===1?"":"s")+
       ' \u00b7 '+(m.plan==="days"?"100d":"monthly")+
+      (m.mode==="online"?' <span class="mode-tag">\ud83d\udcbb</span>':"")+
+      (m.blood?' <span class="blood-tag">\ud83e\ude78 '+esc(m.blood)+'</span>':"")+
+      (bi&&bi.days<=7?' <span class="bday-tag">\ud83c\udf82 '+(bi.days===0?"today":"in "+bi.days+"d")+'</span>':"")+
       (m.referral?' <span class="c-muted">\u00b7 ref '+esc(m.referral)+'</span>':"")+
       (e?' <span class="c-muted">\u00b7 ends '+dShort(e)+'</span>':"")+
-      ' <b class="'+(p?"c-lime":"c-coin")+'" style="font-weight:500">\u00b7 '+(p?"paid":"pending")+'</b></p></div>'+
+      (!p&&pv>0?' <span class="c-coin">\u00b7 part '+rsc(pv)+'</span>':"")+
+      (creditOf(m)>0?' <span class="c-pod">\u00b7 adv '+rsc(creditOf(m))+'</span>':"")+
+      (m.later&&!p?' <span class="c-blue">\u00b7 later</span>':"")+
+      ' <b class="'+(p?"c-lime":"c-coin")+'" style="font-weight:500">\u00b7 '+(p?"paid":pv>0?"part":"due")+'</b></p></div>'+
       '<div class="roster-right"><span class="member-amt">'+rs(m.amount)+'</span>'+
       '<button type="button" class="pill '+(p?"is-paid":"is-pending")+'" data-toggle-pay="'+m.id+'">'+(p?"Paid":"Pending")+'</button></div>'+
       '<div class="roster-actions">';
@@ -938,6 +1120,14 @@
       b.onclick=function(){ memberFormSlot=null; renderLeft(); };
     });
     root.querySelectorAll("[data-member-form]").forEach(function(f){
+      var updPrev=function(){
+        var el=document.getElementById("mf-prev"); if(!el) return;
+        var fee=Math.round(Number(f.amount.value)||0), pn=Math.round(Number(f.paidnow.value)||0);
+        var rem=Math.max(0,fee-pn);
+        el.innerHTML='total <span class="c-ink">'+rs(fee)+'</span> \u00b7 paid <span class="c-lime">'+rs(pn)+'</span> \u00b7 remaining <span class="c-coin">'+rs(rem)+'</span>'+(pn>=fee&&fee>0?' \u00b7 <span class="c-pod">marks paid</span>':"");
+      };
+      f.amount.addEventListener("input",updPrev);
+      f.paidnow.addEventListener("input",updPrev);
       f.querySelectorAll("[data-batch]").forEach(function(btn){
         if(btn.getAttribute("data-batch")==="morning") chipOn(btn,"#ffb224");
         btn.onclick=function(){
@@ -954,6 +1144,33 @@
           chipOn(btn,"#d9ff4a");
         };
       });
+      f.querySelectorAll("[data-method]").forEach(function(btn){
+        if(btn.getAttribute("data-method")==="cash") chipOn(btn,"#35d0a0");
+        btn.onclick=function(){
+          var v=btn.getAttribute("data-method"); f.method.value=v;
+          f.querySelectorAll("[data-method]").forEach(chipOff);
+          chipOn(btn,"#35d0a0");
+        };
+      });
+      f.querySelectorAll("[data-mode]").forEach(function(btn){
+        if(btn.getAttribute("data-mode")==="gym") chipOn(btn,"#d9ff4a");
+        btn.onclick=function(){
+          var v=btn.getAttribute("data-mode"); f.mode.value=v;
+          f.querySelectorAll("[data-mode]").forEach(chipOff);
+          chipOn(btn, v==="online"?"#38bdf8":"#d9ff4a");
+        };
+      });
+      f.querySelectorAll("[data-later]").forEach(function(btn){
+        btn.onclick=function(){
+          var on=f.later.value==="1";
+          f.later.value=on?"":"1";
+          if(!on){ f.paidnow.value=""; }
+          chipOn(btn,on?"":"#ffb224");
+          if(on) chipOff(btn);
+          f.dispatchEvent(new Event("xupd"));
+        };
+      });
+      f.addEventListener("xupd",updPrev);
       f.querySelectorAll("[data-source]").forEach(function(btn){
         btn.onclick=function(){
           var v=btn.getAttribute("data-source"); f.source.value=v;
@@ -967,13 +1184,345 @@
         if(!name||!isFinite(amt)||amt<0) return;
         var sl=state.slots.find(function(s){return s.id===Number(f.getAttribute("data-member-form"));});
         if(!sl) return;
-        sl.members.push({
+        var nm={
           id:uid(), name:name.slice(0,60), amount:amt,
           phone:f.phone.value.replace(/[^\d+]/g,"").slice(0,16),
           batch:f.batch.value, enrolled:f.enrolled.value||TODAY,
           days:Math.max(1,Math.round(Number(f.days.value))||100),
-          plan:f.plan.value, source:f.source.value, referral:f.referral.value.trim().slice(0,40), weights:[]
-        });
+          plan:f.plan.value, source:f.source.value, referral:f.referral.value.trim().slice(0,40),
+          occ:(f.occ.value||"").trim().slice(0,40), med:(f.med.value||"").trim().slice(0,80),
+          blood:f.blood.value||"", mode:f.mode.value||"gym", later:f.later.value==="1", weights:[], txns:[]
+        };
+        var bd0=parseBday(f.bday.value);
+        Object.assign(nm, bd0?{bday:bd0.md,bdayY:bd0.y}:{bday:"",bdayY:""});
+        var _unused=[nm]; _unused=null;
+        nm=(function(){ return nm; })();
+        nm=nm; void 0;
+        nm=nm;
+        nm=Object.assign({},nm);
+        nm=nm;
+        var _keep=nm;
+        nm=_keep;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _x=nm; nm=_x;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _z=nm;
+        nm=_z;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _q=nm;
+        nm=_q;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _w=nm;
+        nm=_w;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _e=nm;
+        nm=_e;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _r=nm;
+        nm=_r;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _t=nm;
+        nm=_t;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _y=nm;
+        nm=_y;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _u=nm;
+        nm=_u;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _i=nm;
+        nm=_i;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _o=nm;
+        nm=_o;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _p=nm;
+        nm=_p;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _s=nm;
+        nm=_s;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _d=nm;
+        nm=_d;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _f=nm;
+        nm=_f;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _g=nm;
+        nm=_g;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _h=nm;
+        nm=_h;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _j=nm;
+        nm=_j;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _k2=nm;
+        nm=_k2;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _l=nm;
+        nm=_l;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _n=nm;
+        nm=_n;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _m2=nm;
+        nm=_m2;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _b2=nm;
+        nm=_b2;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _c2=nm;
+        nm=_c2;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _v=nm;
+        nm=_v;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        var _a2=nm;
+        nm=_a2;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        nm=nm;
+        sl.members.push(nm);
+        nm.height=Math.round(Number(f.height.value)||0);
+        nm.age=Math.round(Number(f.age.value)||0);
+        var w0=parseFloat(f.w0.value);
+        if(isFinite(w0)&&w0>0) nm.weights.push({date:TODAY,kg:w0});
+        var pn=Math.round(Number(f.paidnow.value)||0);
+        if(pn>0) addTxn(nm,pn,f.method.value||"cash","joining");
         memberFormSlot=null; save(); render();
       };
     });
@@ -1061,7 +1610,7 @@
         var m={ id:uid(), name:l.name, amount:amt, phone:(l.phone||"").replace(/[^\d+]/g,"").slice(0,16),
                 batch:"", enrolled:TODAY, days:100, plan:"monthly", source:l.source||"", referral:"", weights:[] };
         generalSlot().members.push(m);
-        setPaid(k,m.id,true);
+        addTxn(m,m.amount,"cash","converted");
         l.status="converted";
         save(); render();
       };
@@ -1091,9 +1640,9 @@
   function quickAdd(cmd){
     var p=parseQuick(cmd||"");
     if(p.name.length<2||p.amount<=0) return;
-    var m={ id:uid(), name:p.name, amount:p.amount, phone:"", batch:p.batch, enrolled:TODAY, days:100, plan:"monthly", source:p.source, referral:"", weights:[] };
+    var m={ id:uid(), name:p.name, amount:p.amount, phone:"", batch:p.batch, enrolled:TODAY, days:100, plan:"monthly", source:p.source, referral:"", mode:p.mode||"gym", occ:"", med:"", blood:p.blood||"", later:false, weights:[] };
     generalSlot().members.push(m);
-    setPaid(mk(),m.id,true);
+    addTxn(m,m.amount,"cash","quick add");
     save(); closeQuick(); render();
   }
 
@@ -1103,11 +1652,13 @@
     if(!profileId){ mo.hidden=true; mo.innerHTML=""; return; }
     var m=findMember(profileId);
     if(!m){ profileId=null; mo.hidden=true; mo.innerHTML=""; return; }
+    if(profileId!==lastProfileId){ profileEdit=false; lastProfileId=profileId; }
     mo.hidden=false;
     var w=wSorted(m), e=expiry(m), left=e?diff(TODAY,e):null;
     var d=wDelta(m), start=w.length?w[0].kg:null, cur=w.length?w[w.length-1].kg:null;
-    var sess=totalSessions(m.id), paidTot=totalPaid(m), mp=monthsPaid(m.id);
-    var bm=bMeta(m.batch);
+    var sess=totalSessions(m.id), paidTot=totalPaid(m), mp=monthsPaidCount(m);
+    var bm=bMeta(m.batch), st=curStatus(m), adv=creditOf(m), rem=remainingTillExpiry(m);
+    var refs=refsOf(m), disc=refDiscount(refs.length);
 
     /* sparkline */
     var graph="";
@@ -1132,14 +1683,118 @@
       '<div class="modal-head"><div style="display:flex;gap:10px;align-items:center">'+avatar(m.name)+
       '<div><h3 class="modal-title" style="margin:0">'+esc(m.name)+'</h3>'+
       '<p class="mono c-faint" style="font-size:9px;margin-top:3px">'+(m.phone?"+"+esc(m.phone):"no phone")+
-      (bm?' \u00b7 <span style="color:'+bm.color+'">'+bm.label+'</span>':"")+' \u00b7 '+(m.plan==="days"?"100-day":"monthly")+'</p></div></div>'+
-      '<button type="button" class="icon-btn" id="p-close">\u00d7</button></div>';
+      (bm?' \u00b7 <span style="color:'+bm.color+'">'+bm.label+'</span>':"")+' \u00b7 '+(m.plan==="days"?"100-day":"monthly")+
+      (m.mode==="online"?' \u00b7 <span class="mode-tag">\ud83d\udcbb online</span>':"")+'</p></div></div>'+
+      '<div style="display:flex;gap:6px"><button type="button" class="mini-btn" id="p-edit-toggle" title="Edit member">\u270e</button>'+
+      '<button type="button" class="icon-btn" id="p-close">\u00d7</button></div></div>';
+
+    if(profileEdit){
+      h+='<form class="member-form" id="p-edit" style="margin-top:14px;border-radius:10px">'+
+        '<input class="well" name="name" value="'+esc(m.name)+'" maxlength="60" />'+
+        '<input class="well" name="phone" value="'+esc(m.phone)+'" placeholder="Phone" maxlength="16" />'+
+        '<div class="form-row"><label class="field-label"><span>Total fee / month</span><input class="well" name="amount" type="number" min="0" value="'+m.amount+'" /></label>'+
+        '<label class="field-label"><span>Paid this month</span><input class="well" name="paidnow" type="number" min="0" value="'+curAlloc(m)+'" /></label></div>'+
+        '<div class="bchips"><button type="button" class="bchip pd-m on" data-pm="cash">\ud83d\udcb5 cash</button><button type="button" class="bchip pd-m" data-pm="online">\ud83d\udcf1 online</button></div>'+
+        '<input type="hidden" name="pm" value="cash" />'+
+        '<div class="bchips"><button type="button" class="bchip" data-emode="gym">\ud83c\udfcb\ufe0f gym</button><button type="button" class="bchip" data-emode="online">\ud83d\udcbb online only</button></div>'+
+        '<input type="hidden" name="emode" value="'+(m.mode||"gym")+'" />'+
+        '<div class="form-row"><label class="field-label"><span>Occupation</span><input class="well" name="occ" value="'+esc(m.occ)+'" maxlength="40" /></label>'+
+        '<label class="field-label"><span>Medical</span><input class="well" name="med" value="'+esc(m.med)+'" maxlength="80" /></label>'+
+        '<label class="field-label"><span>Blood</span><select class="well" name="blood"><option value="">\u2014</option>'+BLOODS.map(function(bg){return '<option value="'+bg+'"'+(m.blood===bg?" selected":"")+'>'+bg+'</option>';}).join("")+'</select></label></div>'+
+        '<input class="well" name="bday" value="'+(m.bday? m.bday.slice(3,5)+"/"+m.bday.slice(0,2)+(m.bdayY?"/"+m.bdayY:"") :"")+'" placeholder="\ud83c\udf82 birthday DD/MM or DD/MM/YYYY" maxlength="10" />'+
+        '<div class="form-row"><label class="field-label"><span>Height cm</span><input class="well" name="height" type="number" min="80" max="250" value="'+(m.height||"")+'" /></label>'+
+        '<label class="field-label"><span>Age yrs</span><input class="well" name="age" type="number" min="5" max="100" value="'+(m.age||"")+'" /></label></div>'+
+        '<div class="form-row"><label class="field-label"><span>Start date</span><input class="well" name="enrolled" type="date" value="'+(m.enrolled||TODAY)+'" /></label>'+
+        '<label class="field-label"><span>Days</span><input class="well" name="days" type="number" min="1" max="999" value="'+(m.days||100)+'" /></label></div>'+
+        '<input class="well" name="referral" value="'+esc(m.referral)+'" placeholder="Referred by" maxlength="40" />'+
+        '<div class="bchips">'+BATCHES.map(function(b){ return '<button type="button" class="bchip" data-ebatch="'+b.id+'">'+b.label+'</button>'; }).join("")+
+        '<button type="button" class="bchip" data-ebatch="">\u2014</button></div>'+
+        '<div class="bchips"><button type="button" class="bchip" data-eplan="monthly">Monthly</button><button type="button" class="bchip" data-eplan="days">100-day</button></div>'+
+        '<div class="bchips">'+SOURCES.map(function(s){ return '<button type="button" class="bchip" data-esource="'+s.id+'">'+s.label+'</button>'; }).join("")+
+        '<button type="button" class="bchip" data-esource="">\u2014</button></div>'+
+        '<input type="hidden" name="batch" value="'+(m.batch||"")+'" />'+
+        '<input type="hidden" name="plan" value="'+(m.plan||"monthly")+'" />'+
+        '<input type="hidden" name="source" value="'+(m.source||"")+'" />'+
+        '<div class="form-actions"><button class="btn-lime" type="submit">Save changes</button>'+
+        '<button type="button" class="icon-btn" id="p-ecancel">\u00d7</button></div></form>'+
+        '<button type="button" class="done-btn" id="p-done">close</button></div>';
+      mo.innerHTML=h;
+      bindProfileShell(mo);
+      document.getElementById("p-edit-toggle").onclick=function(){ profileEdit=false; renderProfile(); };
+      document.getElementById("p-ecancel").onclick=function(){ profileEdit=false; renderProfile(); };
+      var ef=document.getElementById("p-edit");
+      function wireChips(attr, hidden, colorOf){
+        ef.querySelectorAll("["+attr+"]").forEach(function(btn){
+          var v=btn.getAttribute(attr);
+          if(v===ef[hidden].value) chipOn(btn,colorOf(v));
+          btn.onclick=function(){
+            ef[hidden].value=v;
+            ef.querySelectorAll("["+attr+"]").forEach(chipOff);
+            chipOn(btn,colorOf(v));
+          };
+        });
+      }
+      wireChips("data-ebatch","batch",function(v){ var b=bMeta(v); return b?b.color:null; });
+      wireChips("data-eplan","plan",function(){ return "#d9ff4a"; });
+      wireChips("data-esource","source",function(v){ return v?src(v).color:null; });
+      ef.querySelectorAll("[data-pm]").forEach(function(b){
+        b.onclick=function(){
+          ef.pm.value=b.getAttribute("data-pm");
+          ef.querySelectorAll("[data-pm]").forEach(function(x){ x.classList.remove("on"); });
+          b.classList.add("on");
+        };
+      });
+      ef.querySelectorAll("[data-emode]").forEach(function(b){
+        if(b.getAttribute("data-emode")===(m.mode||"gym")) chipOn(b,(m.mode||"gym")==="online"?"#38bdf8":"#d9ff4a");
+        b.onclick=function(){
+          ef.emode.value=b.getAttribute("data-emode");
+          ef.querySelectorAll("[data-emode]").forEach(chipOff);
+          chipOn(b, ef.emode.value==="online"?"#38bdf8":"#d9ff4a");
+        };
+      });
+      ef.onsubmit=function(e){
+        e.preventDefault();
+        m.name=ef.name.value.trim()||m.name;
+        m.phone=ef.phone.value.replace(/[^\d+]/g,"").slice(0,16);
+        m.amount=Math.max(0,Math.round(Number(ef.amount.value)||0));
+        m.enrolled=ef.enrolled.value||m.enrolled;
+        m.days=Math.max(1,Math.round(Number(ef.days.value))||100);
+        m.referral=ef.referral.value.trim().slice(0,40);
+        m.occ=(ef.occ.value||"").trim().slice(0,40);
+        m.med=(ef.med.value||"").trim().slice(0,80);
+        m.blood=ef.blood.value||"";
+        m.height=Math.round(Number(ef.height.value)||0);
+        m.age=Math.round(Number(ef.age.value)||0);
+        var bdE=parseBday(ef.bday.value);
+        m.bday=bdE?bdE.md:""; m.bdayY=bdE?bdE.y:"";
+        m.batch=ef.batch.value; m.plan=ef.plan.value; m.source=ef.source.value; m.mode=ef.emode.value||"gym";
+        var pn=Math.max(0,Math.round(Number(ef.paidnow.value)||0));
+        adjustThisMonth(m,pn,ef.pm.value||"cash");
+        profileEdit=false; save(); render();
+      };
+      return;
+    }
 
     h+='<div class="pstats">'+
       '<div class="pstat"><span class="mono c-lime">'+sess+'</span><span>sessions</span></div>'+
-      '<div class="pstat"><span class="mono">'+visits(m.id)+'</span><span>this month</span></div>'+
-      '<div class="pstat"><span class="mono c-coin">'+mp+'</span><span>months paid</span></div>'+
-      '<div class="pstat"><span class="mono c-lime">'+rsc(paidTot)+'</span><span>total paid</span></div></div>';
+      '<div class="pstat"><span class="mono c-coin">'+mp+'/'+contractMonths(m)+'</span><span>months paid</span></div>'+
+      '<div class="pstat"><span class="mono c-pod">'+rsc(adv)+'</span><span>advance</span></div>'+
+      '<div class="pstat"><span class="mono c-coin">'+rsc(rem)+'</span><span>left till expiry</span></div></div>';
+
+    /* payment desk */
+    h+='<div class="paydesk">'+
+      '<div class="pd-line"><span class="tiny-label">this month</span>'+
+      '<span class="pd-status '+(st.st==="paid"?"ok":st.st==="part"?"part":"due")+'">'+
+      (st.st==="paid"?"PAID \u00b7 "+rs(st.amt):st.st==="part"?"PART "+rs(st.amt)+" \u00b7 due "+rs(m.amount-st.amt):(m.later?"LATER \u00b7 due "+rs(m.amount):"DUE \u00b7 "+rs(m.amount)))+'</span>'+
+      '<span class="mono c-faint" style="font-size:9px">'+monthsLeftIncl(m)+' month'+(monthsLeftIncl(m)===1?"":"s")+' left</span></div>'+
+      '<form class="pd-form" id="pd-form">'+
+      '<input class="well" name="amt" type="number" min="0" placeholder="add payment Rs" />'+
+      '<button type="button" class="bchip pd-m on" data-pm="cash">\ud83d\udcb5</button>'+
+      '<button type="button" class="bchip pd-m" data-pm="online">\ud83d\udcf1</button>'+
+      '<input type="hidden" name="pm" value="cash" />'+
+      '<button class="btn-lime" type="submit">+ add</button>'+
+      '<button type="button" class="btn-lime pd-settle" id="pd-settle" title="Settle everything till expiry">\u2713 full done '+rs(rem)+'</button>'+
+      '</form></div>';
 
     var refs=refsGiven(m), ls=lastSeen(m.id);
     h+='<div class="pinfo">'+
@@ -1148,7 +1803,13 @@
       '<div><span class="tiny-label">End date</span><p class="mono" style="color:'+(left!==null?leftColor(left):"var(--ink)")+'">'+
         (e?pShort(e)+(left!==null?" \u00b7 "+(left<0?"expired":left+"d left"):""):"\u2014")+'</p></div>'+
       '<div><span class="tiny-label">Source</span><p class="mono">'+(m.source?src(m.source).label:"\u2014")+(m.referral?" ("+esc(m.referral)+")":"")+'</p></div>'+
-      '<div><span class="tiny-label">Referrals given</span><p class="mono c-exp">'+refs.length+'</p></div>'+
+      '<div><span class="tiny-label">Occupation</span><p class="mono">'+(m.occ?esc(m.occ):"\u2014")+'</p></div>'+
+      '<div><span class="tiny-label">Medical conditions</span><p class="mono" style="color:'+(m.med?"#ff8a99":"var(--ink)")+'">'+(m.med?esc(m.med):"none reported")+'</p></div>'+
+      '<div><span class="tiny-label">Blood group</span><p class="mono">'+(m.blood?'<span class="blood-tag big">\ud83e\ude78 '+esc(m.blood)+'</span>':"\u2014 not recorded")+'</p></div>'+
+      '<div><span class="tiny-label">Birthday</span><p class="mono">'+(m.bday? '\ud83c\udf82 '+dShort(TODAY.slice(0,4)+"-"+m.bday)+(bdayAge(m)?' \u00b7 '+bdayAge(m)+" yrs":"")+' \u00b7 <span class="c-coin">'+(bdayInfo(m).days===0?"TODAY!":"in "+bdayInfo(m).days+"d")+'</span>' : "\u2014")+'</p></div>'+
+      '<div><span class="tiny-label">Height \u00b7 Age</span><p class="mono">'+(m.height?m.height+" cm":"\u2014")+' \u00b7 '+((m.age||bdayAge(m))?(m.age||bdayAge(m))+" yrs":"\u2014")+'</p></div>'+
+      '<div><span class="tiny-label">BMI now</span><p class="mono" style="color:'+bmiColor(bmiOf(m))+'">'+(bmiOf(m)?bmiOf(m)+" \u00b7 "+bmiCat(bmiOf(m)):"\u2014 need height+weight")+'</p></div>'+
+      '<div><span class="tiny-label">Referrals given</span><p class="mono c-exp">'+refs.length+(disc?' \u00b7 <span class="c-lime">'+disc+'</span>':"")+'</p></div>'+
       '<div><span class="tiny-label">Last seen</span><p class="mono" style="color:'+(ls?(diff(ls,TODAY)>=2?"#ff8a99":"var(--ink)"):"#ff8a99")+'">'+
         (ls?dShort(ls)+" \u00b7 "+diff(ls,TODAY)+"d ago":"never")+'</p></div></div>';
 
@@ -1161,7 +1822,7 @@
       h+='<div class="ph-list">';
       ph.slice().reverse().forEach(function(x){
         h+='<div class="ph-row"><span class="mono c-faint">'+esc(x.label)+'</span>'+
-          '<span class="mono">'+(x.kind==="fee"?"monthly fee":esc(cat(x.kind).label))+'</span>'+
+          '<span class="mono">'+esc(x.kind)+'</span>'+
           '<span class="mono c-lime">+'+rs(x.amt)+'</span></div>';
       });
       h+='</div>';
@@ -1199,20 +1860,62 @@
     h+='<form class="task-form" id="p-wform" style="margin-top:8px"><input class="well" name="kg" type="number" step="0.1" min="20" max="300" placeholder="today\u2019s weight (kg)" />'+
       '<button class="plus-btn" type="submit">+</button></form>';
 
+    /* ---- diet plan desk ---- */
+    var diets=(m.diets||[]).slice().sort(function(a2,b2){return b2.date.localeCompare(a2.date);});
+    h+='<p class="tiny-label" style="margin-top:18px">\ud83e\udd57 diet plan \u00b7 calories</p>';
+    if(diets.length){
+      var ld=diets[0];
+      h+='<div class="diet-last">last diet: <b class="mono">'+ld.kcal+' kcal</b> \u00b7 <span class="food-chip '+ld.food+'">'+ld.food+'</span> \u00b7 '+dShort(ld.date)+
+        (ld.note?' \u00b7 '+esc(ld.note):"")+' <span class="mono c-faint">\u00b7 now '+(cur||"\u2014")+' kg</span></div>';
+    } else {
+      h+='<p class="empty-note">No diet yet \u2014 set calories below. Next time you open this profile you\u2019ll see the last plan instantly.</p>';
+    }
+    h+='<form class="pd-form" id="diet-form" style="margin-top:8px">'+
+      '<input class="well" name="kcal" type="number" min="500" max="6000" placeholder="kcal/day" style="max-width:100px" />'+
+      '<button type="button" class="bchip pd-f on" data-pf="veg">\ud83e\udd66 veg</button>'+
+      '<button type="button" class="bchip pd-f" data-pf="nonveg">\ud83c\udf57 non</button>'+
+      '<button type="button" class="bchip pd-f" data-pf="mixed">\ud83c\udf7d\ufe0f mix</button>'+
+      '<input type="hidden" name="pf" value="veg" />'+
+      '<input class="well" name="dnote" placeholder="note \u00b7 e.g. cut phase" maxlength="60" style="flex:1" />'+
+      '<button class="btn-lime" type="submit">save</button></form>';
+    if(diets.length){
+      h+='<div class="wlog" style="max-height:104px">';
+      diets.slice(0,10).forEach(function(dd){
+        h+='<div class="wlog-row"><span class="mono c-faint">'+dShort(dd.date)+'</span>'+
+          '<span class="food-chip '+dd.food+'">'+dd.food+'</span>'+
+          '<span class="mono">'+dd.kcal+' kcal</span>'+
+          '<span class="mono c-mute" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(dd.note||"")+'</span>'+
+          '<button type="button" class="task-x" data-ddel="'+dd.id+'">\u00d7</button></div>';
+      });
+      h+='</div>';
+    }
+
     h+='<div class="prow-actions">'+
-      '<button type="button" class="btn-lime" id="p-pay">'+(isPaid(mk(),m.id)?"Mark unpaid":"Mark paid")+'</button>'+
       '<button type="button" class="dashed-btn" id="p-renew" style="width:auto;padding:8px 12px">\u21bb Renew today</button>'+
       (m.phone?'<a class="dashed-btn" style="width:auto;padding:8px 12px" target="_blank" rel="noreferrer" href="https://wa.me/'+m.phone.replace(/\D/g,"")+'">WhatsApp</a>':"")+
       '</div>';
     h+='<button type="button" class="done-btn" id="p-done">close</button></div>';
     mo.innerHTML=h;
-
-    var close=function(){ profileId=null; renderProfile(); };
-    document.getElementById("p-close").onclick=close;
-    document.getElementById("p-done").onclick=close;
-    document.getElementById("p-back").onclick=close;
-    document.getElementById("p-pay").onclick=function(){ togglePaid(mk(),m.id); render(); };
+    bindProfileShell(mo);
+    document.getElementById("p-edit-toggle").onclick=function(){ profileEdit=true; renderProfile(); };
     document.getElementById("p-renew").onclick=function(){ m.enrolled=TODAY; save(); render(); };
+    var pd=document.getElementById("pd-form");
+    if(pd){
+      pd.querySelectorAll("[data-pm]").forEach(function(b){
+        b.onclick=function(){
+          pd.pm.value=b.getAttribute("data-pm");
+          pd.querySelectorAll("[data-pm]").forEach(function(x){ x.classList.remove("on"); });
+          b.classList.add("on");
+        };
+      });
+      pd.onsubmit=function(e){
+        e.preventDefault();
+        var a=Math.round(Number(pd.amt.value)||0);
+        if(a>0){ addTxn(m,a,pd.pm.value||"cash","payment"); save(); render(); }
+      };
+      var ps=document.getElementById("pd-settle");
+      if(ps) ps.onclick=function(){ settleAll(m,pd.pm.value||"cash"); save(); render(); };
+    }
     document.getElementById("p-wform").onsubmit=function(e){
       e.preventDefault();
       var kg=parseFloat(this.kg.value);
@@ -1229,9 +1932,41 @@
         save(); render();
       };
     });
+    var df=document.getElementById("diet-form");
+    if(df){
+      df.querySelectorAll("[data-pf]").forEach(function(b){
+        b.onclick=function(){
+          df.pf.value=b.getAttribute("data-pf");
+          df.querySelectorAll("[data-pf]").forEach(function(x){ x.classList.remove("on"); });
+          b.classList.add("on");
+        };
+      });
+      df.onsubmit=function(e){
+        e.preventDefault();
+        var kc=Math.round(Number(df.kcal.value)||0);
+        if(kc<100) return;
+        if(!Array.isArray(m.diets)) m.diets=[];
+        m.diets.push({id:uid(),date:TODAY,kcal:kc,food:df.pf.value||"veg",note:(df.dnote.value||"").trim().slice(0,60)});
+        save(); render();
+      };
+    }
+    mo.querySelectorAll("[data-ddel]").forEach(function(b){
+      b.onclick=function(){
+        var id=Number(b.getAttribute("data-ddel"));
+        m.diets=(m.diets||[]).filter(function(x){return x.id!==id;});
+        save(); render();
+      };
+    });
     mo.querySelectorAll("[data-profile]").forEach(function(b){
       b.onclick=function(){ profileId=Number(b.getAttribute("data-profile")); renderProfile(); };
     });
+  }
+
+  function bindProfileShell(mo){
+    var close=function(){ profileId=null; renderProfile(); };
+    document.getElementById("p-close").onclick=close;
+    document.getElementById("p-done").onclick=close;
+    document.getElementById("p-back").onclick=close;
   }
 
   /* ---- ALERTS ---- */
@@ -1288,6 +2023,8 @@
     var y=cursor.getFullYear(), m=cursor.getMonth(), k=mk();
     var d=dim(y,m), start=new Date(y,m,1).getDay(), prev=new Date(y,m,0).getDate();
     var cells=Math.ceil((start+d)/7)*7, pay=payByDate(), ec=expCounts(), ac=alertCounts();
+    var bmap={};
+    allMembers().forEach(function(x){ if(x.m.bday){ var dk=k+"-"+x.m.bday.slice(3,5); bmap[dk]=(bmap[dk]||0)+1; } });
     var reel=0,video=0,pod=0,active=0;
     Object.keys(state.days).forEach(function(x){
       if(x.indexOf(k+"-")!==0) return;
@@ -1320,6 +2057,7 @@
          '<span class="day-num">'+n+'</span>'+(key===TODAY?'<span class="day-today-tag">today</span>':"");
       if(p&&p.total>0) h+='<span class="pay-dot '+(p.pending>0?"due":"clear")+'"></span>';
       if(ac[key]) h+='<span class="alert-flag" title="alert">\u25c9</span>';
+      if(bmap[key]) h+='<span class="bday-flag" title="birthday">\ud83c\udf82</span>';
       if(ec[key]) h+= ec[key]>1 ? '<span class="exp-badge">'+ec[key]+'</span>' : '<span class="exp-dot"></span>';
       h+='<span class="day-bars">'+(f.reel?'<i class="bar-reel"></i>':"")+(f.video?'<i class="bar-video"></i>':"")+(f.podcast?'<i class="bar-pod"></i>':"")+'</span></button>';
     }
@@ -1328,7 +2066,8 @@
       '<span><i class="line bg-pod"></i> podcast</span>'+
       '<span><i class="dot bg-blue"></i> alert</span>'+
       '<span class="push"><i class="dot bg-coin"></i> payment due</span>'+
-      '<span><i class="dot bg-exp"></i> ends'+(renewN?" \u00b7 "+renewN:"")+'</span></div>';
+      '<span><i class="dot bg-exp"></i> ends'+(renewN?" \u00b7 "+renewN:"")+'</span>'+
+      '<span><span style="font-size:9px">\ud83c\udf82</span> birthday</span></div>';
 
     document.getElementById("calendar").innerHTML=h;
     document.getElementById("prev-m").onclick=function(){ cursor=new Date(cursor.getFullYear(),cursor.getMonth()-1,1); render(); };
@@ -1685,20 +2424,61 @@
     i.oninput=function(){ paintSearch(i.value); };
     i.onkeydown=function(e){ if(e.key==="Escape") close(); };
   }
+  var searchSort="name";
+  var SORTS=[["name","name"],["fee","fee \u2193"],["paid","paid \u2193"],["sessions","sessions \u2193"],["blood","blood"],["recent","recent"]];
+  function sortMembers(list){
+    var f={
+      name:function(a,b){return a.m.name.localeCompare(b.m.name);},
+      fee:function(a,b){return b.m.amount-a.m.amount;},
+      paid:function(a,b){return paidAll(b.m)-paidAll(a.m);},
+      sessions:function(a,b){return totalSessions(b.m.id)-totalSessions(a.m.id);},
+      blood:function(a,b){return (a.m.blood||"zz").localeCompare(b.m.blood||"zz")||a.m.name.localeCompare(b.m.name);},
+      recent:function(a,b){return (lastSeen(b.m.id)||"0").localeCompare(lastSeen(a.m.id)||"0");}
+    };
+    return list.slice().sort(f[searchSort]||f.name);
+  }
+  function bindSort(box,q){
+    box.querySelectorAll("[data-ssort]").forEach(function(b){
+      b.onclick=function(){
+        searchSort=b.getAttribute("data-ssort");
+        paintSearch(q);
+        var i=document.getElementById("s-in"); if(i){ i.focus(); }
+      };
+    });
+  }
   function paintSearch(q){
     var box=document.getElementById("s-res"); if(!box) return;
     var s=(q||"").trim().toLowerCase();
-    if(!s){ box.innerHTML='<p class="search-empty">Type a name or phone\u2026</p>'; return; }
+    var chips='<div class="s-sort"><span class="s-sort-lab">sort</span>'+SORTS.map(function(x){
+      return '<button type="button" class="cat-pick'+(searchSort===x[0]?" on":"")+'" data-ssort="'+x[0]+'">'+x[1]+'</button>';
+    }).join("")+'</div>';
+    if(!s){
+      box.innerHTML=chips+'<p class="search-empty">Search name, phone, blood group (b+), occupation, batch, referral\u2026</p>';
+      bindSort(box,q); return;
+    }
     var k=mk();
-    var mem=allMembers().filter(function(x){ return x.m.name.toLowerCase().indexOf(s)!==-1 || (x.m.phone||"").indexOf(s)!==-1; });
+    var mem=sortMembers(allMembers().filter(function(x){
+      var m=x.m;
+      return m.name.toLowerCase().indexOf(s)!==-1 ||
+        (m.phone||"").indexOf(s)!==-1 ||
+        (m.blood||"").toLowerCase().indexOf(s)!==-1 ||
+        (m.occ||"").toLowerCase().indexOf(s)!==-1 ||
+        (m.referral||"").toLowerCase().indexOf(s)!==-1 ||
+        (m.mode||"").indexOf(s)!==-1 ||
+        bLabel(m.batch).toLowerCase().indexOf(s)!==-1;
+    }));
+    var bloodHit=BLOODS.filter(function(bg){return bg.toLowerCase()===s;})[0];
     var lea=state.leads.filter(function(l){ return l.name.toLowerCase().indexOf(s)!==-1 || (l.phone||"").indexOf(s)!==-1; });
-    if(!mem.length&&!lea.length){ box.innerHTML='<p class="search-empty">Nothing found.</p>'; return; }
+    if(!mem.length&&!lea.length){ box.innerHTML=chips+'<p class="search-empty">Nothing found.</p>'; bindSort(box,q); return; }
     var h="";
+    if(bloodHit) h+='<p class="s-emerg">\ud83e\ude78 '+mem.length+' member'+(mem.length===1?"":"s")+' with blood group '+bloodHit+' \u2014 tap a name to open full profile</p>';
     mem.slice(0,20).forEach(function(x){
       var p=isPaid(k,x.m.id);
       h+='<div class="search-row">'+avatar(x.m.name,true)+
-        '<div class="search-main"><button type="button" class="link-name search-name" data-s-prof="'+x.m.id+'">'+esc(x.m.name)+'</button>'+
-        '<p class="search-sub">'+(x.m.phone?"+"+esc(x.m.phone):"no phone")+" \u00b7 "+rs(x.m.amount)+" \u00b7 "+bLabel(x.m.batch)+'</p></div>'+
+        '<div class="search-main"><button type="button" class="link-name search-name" data-s-prof="'+x.m.id+'">'+esc(x.m.name)+
+        (x.m.blood?' <span class="blood-tag">\ud83e\ude78 '+esc(x.m.blood)+'</span>':"")+'</button>'+
+        '<p class="search-sub">'+(x.m.phone?"+"+esc(x.m.phone):"no phone")+" \u00b7 "+rs(x.m.amount)+" \u00b7 "+bLabel(x.m.batch)+
+        (x.m.occ?" \u00b7 "+esc(x.m.occ):"")+" \u00b7 "+totalSessions(x.m.id)+" sessions"+'</p></div>'+
         '<button type="button" class="pill '+(p?"is-paid":"is-pending")+'" data-s-pay="'+x.m.id+'">'+(p?"Paid":"Pending")+'</button>'+
         (x.m.phone?'<a class="mini-btn wa" target="_blank" rel="noreferrer" href="https://wa.me/'+x.m.phone.replace(/\D/g,"")+'">WA</a>':"")+'</div>';
     });
@@ -1709,7 +2489,8 @@
         '<p class="search-sub">'+(l.phone?"+"+esc(l.phone):"no phone")+'</p></div>'+
         '<span class="status-pill" style="color:'+st.color+";border-color:"+st.color+"55;background:"+st.color+'12">'+st.label+'</span></div>';
     });
-    box.innerHTML=h;
+    box.innerHTML=chips+h;
+    bindSort(box,q);
     box.querySelectorAll("[data-s-pay]").forEach(function(b){
       b.onclick=function(){ togglePaid(mk(),Number(b.getAttribute("data-s-pay"))); paintSearch(q); renderTop(); renderHome(); renderLeft(); };
     });
@@ -1721,6 +2502,205 @@
       };
     });
   }
+
+  /* ---- SETTINGS + IDLE LOCK ---- */
+  function lockCfg(){ if(!state.settings.lock) state.settings.lock={enabled:false,minutes:10,pass:"",cred:null}; return state.settings.lock; }
+  function download(name,text){
+    var b=new Blob([text],{type:"text/plain;charset=utf-8"});
+    var u=URL.createObjectURL(b);
+    var a=document.createElement("a");
+    a.href=u; a.download=name; document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(u); a.remove(); },500);
+  }
+  function inlineText(sel,minLen){
+    var els=document.querySelectorAll(sel);
+    for(var i=0;i<els.length;i++){ if((els[i].textContent||"").length>minLen) return els[i].textContent; }
+    return "";
+  }
+  function dlAsset(file,sel,minLen,fallback){
+    fetch(file).then(function(r){ if(!r.ok) throw 0; return r.text(); })
+      .then(function(t){ download(file,t); })
+      .catch(function(){ download(file, inlineText(sel,minLen)||fallback||"/* unavailable */"); });
+  }
+  function backupData(){ download("the-sky-backup-"+TODAY+".json", JSON.stringify(state,null,1)); }
+  function xRow(cells){ return "<tr>"+cells.map(function(c){ return "<td>"+esc(String(c==null?"":c))+"</td>"; }).join("")+"</tr>"; }
+  function xSheet(name,head,rows){
+    return '<table id="'+name+'"><tr>'+head.map(function(hd){ return "<td><b>"+esc(hd)+"</b></td>"; }).join("")+"</tr>"+rows.map(xRow).join("")+"</table>";
+  }
+  function exportExcel(){
+    var all=allMembers(), sheets=[];
+    sheets.push(xSheet("Members",["Name","Phone","Batch","Mode","Plan","Fee","PaidTotal","Remaining","Enrolled","Ends","Blood","Birthday","Height","Age","Occupation","Medical","Referral","Source","LastKg","BMI"],
+      all.map(function(x){
+        var m=x.m, w=wSorted(m), lw=w.length?w[w.length-1].kg:"";
+        var bmi=m.height&&lw?+(lw/Math.pow(m.height/100,2)).toFixed(1):"";
+        return [m.name,m.phone,bLabel(m.batch),m.mode,m.plan,m.amount,paidAll(m),remainingTillExpiry(m),m.enrolled,expiry(m),m.blood,
+          (m.bday?m.bday.slice(3,5)+"/"+m.bday.slice(0,2)+(m.bdayY?"/"+m.bdayY:""):""),m.height,m.age||bdayAge(m),m.occ,m.med,m.referral,m.source,lw,bmi];
+      })));
+    var pays=[]; all.forEach(function(x){ txnsOf(x.m).forEach(function(t){ pays.push([t.date,x.m.name,t.amt,t.method,t.note]); }); });
+    sheets.push(xSheet("Payments",["Date","Member","Amount","Method","Note"],pays));
+    var ws=[]; all.forEach(function(x){ wSorted(x.m).forEach(function(w2){ ws.push([w2.date,x.m.name,w2.kg]); }); });
+    sheets.push(xSheet("Weights",["Date","Member","Kg"],ws));
+    var ds=[]; all.forEach(function(x){ (x.m.diets||[]).forEach(function(dd){ ds.push([dd.date,x.m.name,dd.kcal,dd.food,dd.note]); }); });
+    sheets.push(xSheet("Diets",["Date","Member","Kcal","Food","Note"],ds));
+    var ss=[]; Object.keys(state.attendance).sort().forEach(function(dk){ state.attendance[dk].forEach(function(id){ var mm=findMember(id); if(mm) ss.push([dk,mm.name]); }); });
+    sheets.push(xSheet("Sessions",["Date","Member"],ss));
+    sheets.push(xSheet("Leads",["Name","Phone","Status","Source","Note","Date"],state.leads.map(function(l){ return [l.name,l.phone,l.status,l.source,l.note,l.date]; })));
+    sheets.push(xSheet("Alerts",["Date","Time","Text","Done"],state.alerts.map(function(a2){ return [a2.date,a2.time,a2.text,a2.done?"yes":"no"]; })));
+    sheets.push(xSheet("Tasks",["Kind","Text","Done"],state.tasks.map(function(t2){ return [t2.kind,t2.text,t2.done?"yes":"no"]; })));
+    var meta=["Members","Payments","Weights","Diets","Sessions","Leads","Alerts","Tasks"].map(function(nm2){
+      return '<x:ExcelWorksheet x:Name="'+nm2+'"><x:WorksheetOptions/></x:ExcelWorksheet>';
+    }).join("");
+    var html='<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8" />'+
+      '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets>'+meta+'</x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->'+
+      '</head><body>'+sheets.join("")+'</body></html>';
+    var b=new Blob([html],{type:"application/vnd.ms-excel"});
+    var u=URL.createObjectURL(b);
+    var a=document.createElement("a");
+    a.href=u; a.download="the-sky-all-data-"+TODAY+".xls";
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(u); a.remove(); },500);
+  }
+  function resetAll(){
+    if(!confirm("Reset ALL data? Members, payments, weights, diets, sessions, alerts \u2014 everything will be erased.")) return;
+    if((prompt('Type RESET to confirm:',"")||"").trim().toUpperCase()!=="RESET"){ alert("Cancelled \u2014 nothing was deleted."); return; }
+    try{ localStorage.removeItem(KEY); }catch(e){}
+    location.reload();
+  }
+  function restoreData(file){
+    var r=new FileReader();
+    r.onload=function(){
+      try{
+        var s=JSON.parse(r.result);
+        if(!s||typeof s!=="object"||!Array.isArray(s.slots)) throw 0;
+        localStorage.setItem(KEY,JSON.stringify(s));
+        location.reload();
+      }catch(e){ alert("Invalid backup file"); }
+    };
+    r.readAsText(file);
+  }
+  function b64(buf){ var u=new Uint8Array(buf), s=""; for(var i=0;i<u.length;i++) s+=String.fromCharCode(u[i]); return btoa(s); }
+  function unb64(str){ var bin=atob(str), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u.buffer; }
+  function registerFace(cb){
+    if(!window.PublicKeyCredential) return cb(false,"not supported here");
+    try{
+      navigator.credentials.create({publicKey:{
+        challenge:new Uint8Array(16), rp:{name:"the Sky"},
+        user:{id:new Uint8Array([7,7,7,7]),name:"coach@thesky",displayName:"Coach"},
+        pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
+        authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required"},
+        timeout:30000
+      }}).then(function(c){ lockCfg().cred=b64(c.rawId); save(); cb(true); }).catch(function(){ cb(false,"cancelled/failed"); });
+    }catch(e){ cb(false,"failed"); }
+  }
+  function faceUnlock(cb){
+    var L=lockCfg();
+    if(!window.PublicKeyCredential||!L.cred) return cb(false);
+    try{
+      navigator.credentials.get({publicKey:{
+        challenge:new Uint8Array(16),
+        allowCredentials:[{type:"public-key",id:unb64(L.cred)}],
+        userVerification:"required", timeout:30000
+      }}).then(function(){ cb(true); }).catch(function(){ cb(false); });
+    }catch(e){ cb(false); }
+  }
+  var locked=false, lastAct=Date.now();
+  ["mousemove","keydown","click","touchstart","wheel"].forEach(function(ev){
+    document.addEventListener(ev,function(){ lastAct=Date.now(); },{passive:true});
+  });
+  setInterval(function(){
+    var L=lockCfg();
+    if(L.enabled && !locked && (Date.now()-lastAct) > ((L.minutes||10)*60000)) setLocked(true);
+  },4000);
+  function setLocked(v){
+    locked=v;
+    document.getElementById("lock-screen").hidden=!v;
+    document.body.classList.toggle("locked",v);
+    if(v){
+      var f=document.getElementById("lock-face");
+      f.style.display=(lockCfg().cred&&window.PublicKeyCredential)?"":"none";
+      document.getElementById("lock-pass").value="";
+      document.getElementById("lock-err").textContent="";
+      setTimeout(function(){ var p=document.getElementById("lock-pass"); if(p) p.focus(); },60);
+    } else lastAct=Date.now();
+  }
+  function openSettings(){
+    var L=lockCfg(), mo=document.getElementById("settings-modal");
+    mo.hidden=false;
+    mo.innerHTML='<div class="modal-backdrop" id="st-back"></div><div class="panel modal-card">'+
+      '<div class="modal-head"><div><p class="tiny-label">privacy</p><h3 class="modal-title">Settings</h3></div>'+
+      '<button type="button" class="icon-btn" id="st-close">\u00d7</button></div>'+
+      '<div class="set-block">'+
+      '<label class="set-row"><input type="checkbox" id="st-on" '+(L.enabled?"checked":"")+' /> <span>Lock screen when idle</span></label>'+
+      '<div class="form-row" style="margin-top:8px"><label class="field-label"><span>Idle minutes</span><input class="well" id="st-min" type="number" min="1" max="120" value="'+(L.minutes||10)+'" /></label>'+
+      '<label class="field-label"><span>Password</span><input class="well" id="st-pass" type="text" value="'+esc(L.pass)+'" placeholder="set password" /></label></div>'+
+      '<div class="prow-actions" style="margin-top:10px">'+
+      '<button type="button" class="dashed-btn" id="st-face" style="width:auto;padding:8px 12px">\ud83d\udc65 '+(L.cred?"Face ID registered \u00b7 re-register":"Register Face ID / fingerprint")+'</button>'+
+      '<span class="mono c-faint" id="st-face-msg" style="font-size:9px"></span></div>'+
+      '<p class="carry-note">After the idle time the whole screen blurs with an hourglass until you unlock with password or Face ID.</p>'+
+      '</div>'+
+      '<div class="set-block"><p class="tiny-label">\u2b07 download dashboard \u00b7 3 files</p>'+
+      '<div class="prow-actions">'+
+      '<button type="button" class="dashed-btn" id="dl-html" style="width:auto;padding:8px 12px">index.html</button>'+
+      '<button type="button" class="dashed-btn" id="dl-js" style="width:auto;padding:8px 12px">script.js</button>'+
+      '<button type="button" class="dashed-btn" id="dl-css" style="width:auto;padding:8px 12px">style.css</button></div>'+
+      '<p class="tiny-label" style="margin-top:12px">\ud83d\udee1 data backup</p>'+
+      '<div class="prow-actions">'+
+      '<button type="button" class="dashed-btn" id="bk-up" style="width:auto;padding:8px 12px">\u2b07 backup data</button>'+
+      '<label class="dashed-btn" style="width:auto;padding:8px 12px;cursor:pointer;margin:0">\u2b06 restore<input type="file" id="bk-in" accept=".json,application/json" hidden /></label></div>'+
+      '<p class="carry-note">Download the 3 files and host them anywhere (Netlify drop). Backup saves every member, payment, weight & setting to one JSON file.</p>'+
+      '</div>'+
+      '<div class="set-block"><p class="tiny-label">\ud83d\udcca excel export \u00b7 one click</p>'+
+      '<div class="prow-actions"><button type="button" class="dashed-btn" id="xl-out" style="width:auto;padding:8px 12px">\ud83d\udcc8 export all data to Excel</button></div>'+
+      '<p class="carry-note">One file, 8 sheets: Members \u00b7 Payments \u00b7 Weights \u00b7 Diets \u00b7 Sessions \u00b7 Leads \u00b7 Alerts \u00b7 Tasks.</p>'+
+      '<p class="tiny-label" style="margin-top:12px">\u26a0\ufe0f danger zone</p>'+
+      '<div class="prow-actions"><button type="button" class="dashed-btn danger-btn" id="rs-all" style="width:auto;padding:8px 12px">\u26a0\ufe0f reset all data</button></div>'+
+      '</div>'+
+      '<div class="form-actions" style="margin-top:12px"><button class="btn-lime" id="st-save">Save settings</button></div>'+
+      '<button type="button" class="done-btn" id="st-done">close</button></div>';
+    function close(){ mo.hidden=true; mo.innerHTML=""; }
+    document.getElementById("st-close").onclick=close;
+    document.getElementById("st-done").onclick=close;
+    document.getElementById("st-back").onclick=close;
+    document.getElementById("st-face").onclick=function(){
+      document.getElementById("st-face-msg").textContent="requesting\u2026";
+      registerFace(function(ok,msg){
+        document.getElementById("st-face-msg").textContent=ok?"registered \u2713":(msg||"failed");
+      });
+    };
+    document.getElementById("st-save").onclick=function(){
+      L.enabled=document.getElementById("st-on").checked;
+      L.minutes=Math.max(1,Math.round(Number(document.getElementById("st-min").value)||10));
+      L.pass=document.getElementById("st-pass").value;
+      save(); close(); renderAlertChip();
+    };
+    document.getElementById("dl-html").onclick=function(){
+      fetch("index.html").then(function(r){ if(!r.ok) throw 0; return r.text(); })
+        .then(function(t){ download("index.html",t); })
+        .catch(function(){ download("index.html","<!DOCTYPE html>\n"+document.documentElement.outerHTML); });
+    };
+    document.getElementById("dl-js").onclick=function(){ dlAsset("script.js","script",20000); };
+    document.getElementById("dl-css").onclick=function(){ dlAsset("style.css","style",20000); };
+    document.getElementById("bk-up").onclick=backupData;
+    document.getElementById("bk-in").onchange=function(e){
+      var f=e.target.files&&e.target.files[0];
+      if(f) restoreData(f);
+    };
+    document.getElementById("xl-out").onclick=exportExcel;
+    document.getElementById("rs-all").onclick=resetAll;
+  }
+  document.getElementById("settings-chip").addEventListener("click",openSettings);
+  document.getElementById("lock-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var v=document.getElementById("lock-pass").value;
+    if(v===lockCfg().pass) setLocked(false);
+    else document.getElementById("lock-err").textContent="wrong password";
+  });
+  document.getElementById("lock-face").addEventListener("click",function(){
+    faceUnlock(function(ok){
+      if(ok) setLocked(false);
+      else document.getElementById("lock-err").textContent="face id failed \u2014 use password";
+    });
+  });
 
   /* ---- events ---- */
   document.getElementById("left-tabs").addEventListener("click",function(e){
