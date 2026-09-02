@@ -1,4 +1,9 @@
 <!DOCTYPE html>
+<!-- ============================================================
+     NETLIFY DEPLOY: upload the dist/ folder.
+     dist/ contains exactly 3 files: index.html, style.css, script.js
+     (index.html inside dist is fully self-contained — works alone too)
+     ============================================================ -->
 <html lang="en" data-theme="glass">
 <head>
   <meta charset="UTF-8" />
@@ -38,6 +43,9 @@
     <div class="topbar-right">
       <button type="button" class="alert-chip" id="alert-chip" title="Reminders — they appear on the calendar">
         <span class="ac-bell">⏰</span><span id="alert-text">Alerts</span>
+      </button>
+      <button type="button" class="alert-chip" id="settings-chip" title="Settings · idle lock">
+        <span class="ac-bell">⚙</span><span>Settings</span>
       </button>
       <div class="top-money-cards" id="top-money"></div>
       <div class="live-clock">
@@ -88,7 +96,27 @@
 <div class="modal" id="quick-modal" hidden></div>
 <div class="modal" id="alert-modal" hidden></div>
 <div class="modal" id="profile-modal" hidden></div>
+<div class="modal" id="settings-modal" hidden></div>
 <div class="search-overlay" id="search-overlay" hidden></div>
+
+<!-- IDLE LOCK -->
+<div class="lock-screen" id="lock-screen" hidden>
+  <div class="lock-card">
+    <div class="hourglass" aria-hidden="true">
+      <span class="hg hg-top"></span>
+      <span class="hg hg-stream"></span>
+      <span class="hg hg-bot"></span>
+    </div>
+    <p class="lock-title">the Sky is locked</p>
+    <p class="lock-sub">idle too long · unlock to continue</p>
+    <form id="lock-form" class="lock-form">
+      <input class="well" type="password" id="lock-pass" placeholder="password" autocomplete="current-password" />
+      <button class="btn-lime" type="submit">Unlock</button>
+    </form>
+    <button type="button" class="dashed-btn" id="lock-face" style="margin-top:8px">👤 Face ID / fingerprint</button>
+    <p class="lock-err" id="lock-err"></p>
+  </div>
+</div>
 
 </body>
 </html>
